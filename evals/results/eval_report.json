@@ -1,0 +1,77 @@
+{
+  "mode": "mock",
+  "datasets_evaluated": 5,
+  "schema_validity_rate_pct": 100.0,
+  "tmdl_parse_rate_pct": 100.0,
+  "measure_lint_pass_rate_pct": 100.0,
+  "avg_role_accuracy_pct": 68.6,
+  "total_cost_usd": 0.0,
+  "avg_latency_ms": 369.17,
+  "runs": [
+    {
+      "dataset": "ecommerce_orders",
+      "rows": 5,
+      "cols": 7,
+      "schema_valid": true,
+      "tmdl_valid": true,
+      "dax_lint_valid": true,
+      "integrity_valid": true,
+      "measures_count": 9,
+      "role_accuracy_pct": 71.4,
+      "cost_usd": 0.0,
+      "latency_ms": 381.75
+    },
+    {
+      "dataset": "nyc_311_sample",
+      "rows": 5,
+      "cols": 9,
+      "schema_valid": true,
+      "tmdl_valid": true,
+      "dax_lint_valid": true,
+      "integrity_valid": true,
+      "measures_count": 9,
+      "role_accuracy_pct": 44.4,
+      "cost_usd": 0.0,
+      "latency_ms": 304.94
+    },
+    {
+      "dataset": "nyc_tlc_sample",
+      "rows": 5,
+      "cols": 9,
+      "schema_valid": true,
+      "tmdl_valid": true,
+      "dax_lint_valid": true,
+      "integrity_valid": true,
+      "measures_count": 12,
+      "role_accuracy_pct": 55.6,
+      "cost_usd": 0.0,
+      "latency_ms": 353.05
+    },
+    {
+      "dataset": "saas_subscriptions",
+      "rows": 5,
+      "cols": 7,
+      "schema_valid": true,
+      "tmdl_valid": true,
+      "dax_lint_valid": true,
+      "integrity_valid": true,
+      "measures_count": 7,
+      "role_accuracy_pct": 71.4,
+      "cost_usd": 0.0,
+      "latency_ms": 445.74
+    },
+    {
+      "dataset": "support_tickets",
+      "rows": 5,
+      "cols": 7,
+      "schema_valid": true,
+      "tmdl_valid": true,
+      "dax_lint_valid": true,
+      "integrity_valid": true,
+      "measures_count": 11,
+      "role_accuracy_pct": 100.0,
+      "cost_usd": 0.0,
+      "latency_ms": 360.35
+    }
+  ]
+}

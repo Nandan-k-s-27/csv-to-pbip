@@ -1,0 +1,12 @@
+{
+  "dataset": "support_tickets",
+  "column_roles": {
+    "ticket_id": "key",
+    "created_date": "date",
+    "closed_date": "date",
+    "priority": "dimension",
+    "channel": "dimension",
+    "requester_email": "ignore",
+    "satisfaction_score": "measure"
+  }
+}

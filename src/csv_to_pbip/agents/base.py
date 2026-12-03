@@ -8,6 +8,7 @@ from pathlib import Path
 from pydantic import BaseModel, ValidationError
 
 from csv_to_pbip.agents.llm_client import LLMClient, LLMResponse
+from csv_to_pbip.agents.observability import log_llm_call, trace_llm_span
 
 logger = logging.getLogger(__name__)
 
@@ -54,12 +55,13 @@ class BaseAgent[T: BaseModel]:
         last_error = ""
 
         for attempt in range(1, self.max_retries + 2):
-            resp: LLMResponse = self.client.complete(
-                system_prompt=system_prompt,
-                user_prompt=current_prompt,
-                schema=self.response_model,
-                agent_name=self.agent_name,
-            )
+            with trace_llm_span(self.agent_name, self.prompt_version):
+                resp: LLMResponse = self.client.complete(
+                    system_prompt=system_prompt,
+                    user_prompt=current_prompt,
+                    schema=self.response_model,
+                    agent_name=self.agent_name,
+                )
             total_in += resp.input_tokens
             total_out += resp.output_tokens
             total_cost += resp.cost_usd
@@ -67,6 +69,17 @@ class BaseAgent[T: BaseModel]:
 
             try:
                 spec = self.response_model.model_validate_json(resp.content)
+                log_llm_call(
+                    agent_name=self.agent_name,
+                    prompt_version=self.prompt_version,
+                    prompt_hash=resp.prompt_hash,
+                    attempt=attempt,
+                    model=resp.model,
+                    input_tokens=resp.input_tokens,
+                    output_tokens=resp.output_tokens,
+                    cost_usd=resp.cost_usd,
+                    success=True,
+                )
                 return AgentRunResult(
                     spec=spec,
                     attempts=attempt,
@@ -78,6 +91,17 @@ class BaseAgent[T: BaseModel]:
                 )
             except ValidationError as exc:
                 last_error = str(exc)
+                log_llm_call(
+                    agent_name=self.agent_name,
+                    prompt_version=self.prompt_version,
+                    prompt_hash=resp.prompt_hash,
+                    attempt=attempt,
+                    model=resp.model,
+                    input_tokens=resp.input_tokens,
+                    output_tokens=resp.output_tokens,
+                    cost_usd=resp.cost_usd,
+                    success=False,
+                )
                 logger.warning(
                     "Agent %s validation failed on attempt %d: %s",
                     self.agent_name,

@@ -1,0 +1,14 @@
+{
+  "dataset": "nyc_tlc_sample",
+  "column_roles": {
+    "trip_id": "key",
+    "tpep_pickup_datetime": "date",
+    "tpep_dropoff_datetime": "date",
+    "passenger_count": "measure",
+    "trip_distance": "measure",
+    "fare_amount": "measure",
+    "tip_amount": "measure",
+    "total_amount": "measure",
+    "payment_type": "measure"
+  }
+}

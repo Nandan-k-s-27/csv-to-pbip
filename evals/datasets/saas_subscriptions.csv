@@ -1,0 +1,6 @@
+subscription_id,signup_date,plan_tier,billing_cycle,country,mrr_usd,seats
+9001,2026-01-01,Pro,Monthly,US,99.0,5
+9002,2026-01-02,Enterprise,Annual,UK,499.0,25
+9003,2026-01-03,Starter,Monthly,CA,29.0,2
+9004,2026-01-04,Pro,Annual,DE,89.0,8
+9005,2026-01-05,Enterprise,Monthly,US,599.0,30

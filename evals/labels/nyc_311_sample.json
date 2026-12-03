@@ -1,0 +1,14 @@
+{
+  "dataset": "nyc_311_sample",
+  "column_roles": {
+    "unique_key": "key",
+    "created_date": "date",
+    "closed_date": "date",
+    "agency": "dimension",
+    "complaint_type": "dimension",
+    "borough": "geography",
+    "incident_zip": "geography",
+    "latitude": "geography",
+    "longitude": "geography"
+  }
+}

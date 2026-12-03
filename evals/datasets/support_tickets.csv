@@ -1,0 +1,6 @@
+ticket_id,created_date,closed_date,priority,channel,requester_email,satisfaction_score
+7001,2026-01-01 08:00:00,2026-01-01 12:00:00,High,Email,u1@example.com,5
+7002,2026-01-02 09:00:00,2026-01-03 11:00:00,Medium,Chat,u2@example.com,4
+7003,2026-01-03 10:00:00,2026-01-03 14:00:00,Low,Portal,u3@example.com,5
+7004,2026-01-04 11:00:00,2026-01-05 18:00:00,High,Phone,u4@example.com,3
+7005,2026-01-05 13:00:00,2026-01-05 16:00:00,Medium,Email,u5@example.com,5

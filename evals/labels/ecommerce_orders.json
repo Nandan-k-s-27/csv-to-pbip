@@ -1,0 +1,12 @@
+{
+  "dataset": "ecommerce_orders",
+  "column_roles": {
+    "order_id": "key",
+    "order_date": "date",
+    "region": "dimension",
+    "category": "dimension",
+    "units_sold": "measure",
+    "unit_price": "measure",
+    "revenue": "measure"
+  }
+}

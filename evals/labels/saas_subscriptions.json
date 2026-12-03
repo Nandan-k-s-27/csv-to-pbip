@@ -1,0 +1,12 @@
+{
+  "dataset": "saas_subscriptions",
+  "column_roles": {
+    "subscription_id": "key",
+    "signup_date": "date",
+    "plan_tier": "dimension",
+    "billing_cycle": "dimension",
+    "country": "geography",
+    "mrr_usd": "measure",
+    "seats": "measure"
+  }
+}
