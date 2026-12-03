@@ -1,0 +1,218 @@
+"""Unit tests for Phase 3 specs, LLM clients, BaseAgent retry loop, and sanity layer."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import pytest
+from pydantic import BaseModel
+
+from csv_to_pbip.agents.analysis_agent import AnalysisAgent, apply_sanity_layer
+from csv_to_pbip.agents.base import BaseAgent
+from csv_to_pbip.agents.llm_client import AnthropicClient, LLMResponse, MockClient
+from csv_to_pbip.specs.analysis import AnalysisSpec, ColumnAnalysis
+from csv_to_pbip.specs.profile import ColumnProfile, ProfileSpec
+
+
+class _DummySpec(BaseModel):
+    value: int
+
+
+class _DummyAgent(BaseAgent[_DummySpec]):
+    agent_name = "dummy"
+    prompt_file = "analysis_v1.md"
+    response_model = _DummySpec
+
+
+def test_base_agent_repair_loop_succeeds_on_retry() -> None:
+    calls = 0
+
+    def handler(_sys: str, _usr: str, _schema: type[BaseModel]) -> str:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return '{"value": "not_an_int"}'
+        return '{"value": 42}'
+
+    client = MockClient(handlers={"dummy": handler})
+    agent = _DummyAgent(client=client, max_retries=3)
+    res = agent.run_with_prompt("test")
+    assert res.spec.value == 42
+    assert res.attempts == 2
+
+
+def test_base_agent_fails_after_max_retries() -> None:
+    def handler(_sys: str, _usr: str, _schema: type[BaseModel]) -> str:
+        return '{"wrong": true}'
+
+    client = MockClient(handlers={"dummy": handler})
+    agent = _DummyAgent(client=client, max_retries=3)
+    with pytest.raises(ValueError, match="failed validation after 3 retries"):
+        agent.run_with_prompt("test")
+
+
+def test_sanity_layer_overrides_contradictions() -> None:
+    profile = ProfileSpec(
+        dataset_name="test",
+        source_path="test.csv",
+        row_count=100,
+        column_count=4,
+        columns=[
+            ColumnProfile(
+                name="mostly_null_id",
+                original_name="mostly_null_id",
+                inferred_type="int",
+                polars_dtype="Int64",
+                row_count=100,
+                null_count=80,
+                null_pct=80.0,
+                distinct_count=20,
+                cardinality_ratio=0.2,
+            ),
+            ColumnProfile(
+                name="category_name",
+                original_name="category_name",
+                inferred_type="text",
+                polars_dtype="Utf8",
+                row_count=100,
+                null_count=0,
+                null_pct=0.0,
+                distinct_count=5,
+                cardinality_ratio=0.05,
+            ),
+            ColumnProfile(
+                name="const_col",
+                original_name="const_col",
+                inferred_type="int",
+                polars_dtype="Int64",
+                row_count=100,
+                null_count=0,
+                null_pct=0.0,
+                distinct_count=1,
+                cardinality_ratio=0.01,
+                quality_flags=["constant"],
+            ),
+            ColumnProfile(
+                name="email",
+                original_name="email",
+                inferred_type="text",
+                polars_dtype="Utf8",
+                row_count=100,
+                null_count=0,
+                null_pct=0.0,
+                distinct_count=100,
+                cardinality_ratio=1.0,
+                is_pii=True,
+                pii_reason="column_name:email",
+                quality_flags=["pii_risk"],
+            ),
+        ],
+    )
+    bad_analysis = AnalysisSpec(
+        dataset_name="test",
+        domain="Test",
+        grain="One row",
+        columns=[
+            ColumnAnalysis(name="mostly_null_id", role="key"),
+            ColumnAnalysis(name="category_name", role="measure", additivity="additive"),
+            ColumnAnalysis(name="const_col", role="measure", additivity="additive"),
+            ColumnAnalysis(name="email", role="key"),
+        ],
+    )
+    fixed = apply_sanity_layer(bad_analysis, profile)
+    roles = {c.name: c.role for c in fixed.columns}
+    assert roles["mostly_null_id"] == "attribute"
+    assert roles["category_name"] == "dimension"
+    assert roles["const_col"] == "ignore"
+    assert roles["email"] == "ignore"
+    assert len(fixed.sanity_overrides) == 4
+
+
+def test_analysis_agent_mock_mode() -> None:
+    profile = ProfileSpec(
+        dataset_name="nyc_311",
+        source_path="nyc_311.parquet",
+        row_count=1000,
+        column_count=3,
+        columns=[
+            ColumnProfile(
+                name="unique_key",
+                original_name="unique_key",
+                inferred_type="int",
+                polars_dtype="Int64",
+                row_count=1000,
+                null_count=0,
+                null_pct=0.0,
+                distinct_count=1000,
+                cardinality_ratio=1.0,
+                is_pk_candidate=True,
+                pattern_flags=["id"],
+            ),
+            ColumnProfile(
+                name="created_date",
+                original_name="created_date",
+                inferred_type="datetime",
+                polars_dtype="Datetime",
+                row_count=1000,
+                null_count=0,
+                null_pct=0.0,
+                distinct_count=900,
+                cardinality_ratio=0.9,
+            ),
+            ColumnProfile(
+                name="borough",
+                original_name="borough",
+                inferred_type="geo",
+                polars_dtype="Utf8",
+                row_count=1000,
+                null_count=5,
+                null_pct=0.5,
+                distinct_count=5,
+                cardinality_ratio=0.005,
+            ),
+        ],
+    )
+    agent = AnalysisAgent(client=MockClient())
+    res = agent.run(profile)
+    assert res.spec.dataset_name == "nyc_311"
+    assert res.spec.primary_date_column == "created_date"
+    assert res.attempts == 1
+
+
+def test_anthropic_client_requires_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
+        AnthropicClient()
+
+
+def test_anthropic_client_tool_use_mocked(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-dummy")
+    fake_msg = SimpleNamespace(
+        content=[SimpleNamespace(type="tool_use", input={"value": 7})],
+        usage=SimpleNamespace(input_tokens=100, output_tokens=20),
+    )
+    with patch("csv_to_pbip.agents.llm_client.anthropic.Anthropic") as mock_cls:
+        mock_instance = MagicMock()
+        mock_instance.messages.create.return_value = fake_msg
+        mock_cls.return_value = mock_instance
+
+        client = AnthropicClient()
+        resp: LLMResponse = client.complete("sys", "usr", _DummySpec)
+        assert json.loads(resp.content) == {"value": 7}
+        assert resp.input_tokens == 100
+        assert resp.output_tokens == 20
+        assert resp.cost_usd > 0
+
+
+def test_mock_client_fixture_lookup(tmp_path: Path) -> None:
+    from csv_to_pbip.agents.llm_client import compute_prompt_hash
+
+    h = compute_prompt_hash("sys", "usr")
+    (tmp_path / f"{h}.json").write_text('{"value": 99}', encoding="utf-8")
+    client = MockClient(fixtures_dir=tmp_path)
+    resp = client.complete("sys", "usr", _DummySpec)
+    assert resp.cached is True
+    assert json.loads(resp.content) == {"value": 99}
