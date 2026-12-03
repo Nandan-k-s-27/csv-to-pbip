@@ -5,6 +5,7 @@ from csv_to_pbip.agents.base import AgentRunResult, BaseAgent
 from csv_to_pbip.agents.dax_agent import DaxAgent
 from csv_to_pbip.agents.llm_client import AnthropicClient, LLMClient, LLMResponse, MockClient
 from csv_to_pbip.agents.model_agent import ModelAgent
+from csv_to_pbip.agents.report_agent import ReportAgent
 
 __all__ = [
     "AgentRunResult",
@@ -16,5 +17,6 @@ __all__ = [
     "LLMResponse",
     "MockClient",
     "ModelAgent",
+    "ReportAgent",
     "apply_sanity_layer",
 ]

@@ -1,0 +1,122 @@
+# serializer version: 1
+# name: test_pbir_golden_snapshot
+  dict({
+    'Sales.pbip': '''
+      {
+        "$schema": "https://developer.microsoft.com/json-schemas/fabric/pbip/pbipProperties/1.0.0/schema.json",
+        "version": "1.0",
+        "artifacts": [
+          {
+            "report": {
+              "path": "Sales.Report"
+            }
+          }
+        ],
+        "settings": {
+          "enableAutoRecovery": true
+        }
+      }
+  
+    ''',
+    'definition.pbir': '''
+      {
+        "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definitionProperties/2.0.0/schema.json",
+        "version": "4.0",
+        "datasetReference": {
+          "byPath": {
+            "path": "../Sales.SemanticModel"
+          }
+        }
+      }
+  
+    ''',
+    'overview_card_1': '''
+      {
+        "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.13.0/schema.json",
+        "name": "ov_card_1",
+        "position": {
+          "x": 24,
+          "y": 24,
+          "width": 400,
+          "height": 156,
+          "z": 0,
+          "tabOrder": 0
+        },
+        "visual": {
+          "visualType": "card",
+          "query": {
+            "queryState": {
+              "Values": {
+                "projections": [
+                  {
+                    "field": {
+                      "Measure": {
+                        "Expression": {
+                          "SourceRef": {
+                            "Entity": "_Measures"
+                          }
+                        },
+                        "Property": "Total Records"
+                      }
+                    },
+                    "queryRef": "_Measures.Total Records",
+                    "nativeQueryRef": "Total Records"
+                  }
+                ]
+              }
+            }
+          },
+          "visualContainerObjects": {
+            "title": [
+              {
+                "properties": {
+                  "show": {
+                    "expr": {
+                      "Literal": {
+                        "Value": "true"
+                      }
+                    }
+                  },
+                  "text": {
+                    "expr": {
+                      "Literal": {
+                        "Value": "'Total Records'"
+                      }
+                    }
+                  }
+                }
+              }
+            ],
+            "general": [
+              {
+                "properties": {
+                  "altText": {
+                    "expr": {
+                      "Literal": {
+                        "Value": "'KPI card showing Total Records.'"
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+  
+    ''',
+    'pages.json': '''
+      {
+        "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/pagesMetadata/1.1.0/schema.json",
+        "pageOrder": [
+          "Overview",
+          "Trends",
+          "Breakdown",
+          "Detail"
+        ],
+        "activePageName": "Overview"
+      }
+  
+    ''',
+  })
+# ---

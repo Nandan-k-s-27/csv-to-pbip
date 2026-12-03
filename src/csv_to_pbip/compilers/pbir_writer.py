@@ -1,0 +1,210 @@
+"""Deterministic compiler from ReportSpec to schema-compliant PBIR JSON files."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from csv_to_pbip.compilers.layout import PAGE_HEIGHT, PAGE_WIDTH, grid_to_pixels
+from csv_to_pbip.compilers.theme import build_accessible_theme
+from csv_to_pbip.specs.report import FieldBinding, ReportSpec, VisualSpec
+
+SCHEMA_DEFINITION_PBIR = (
+    "https://developer.microsoft.com/json-schemas/fabric/item/report/definitionProperties/2.0.0/schema.json"
+)
+SCHEMA_VERSION = (
+    "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/versionMetadata/1.0.0/schema.json"
+)
+SCHEMA_REPORT = (
+    "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/report/3.3.0/schema.json"
+)
+SCHEMA_PAGES_META = (
+    "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/pagesMetadata/1.1.0/schema.json"
+)
+SCHEMA_PAGE = (
+    "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/page/2.1.0/schema.json"
+)
+SCHEMA_VISUAL = (
+    "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.13.0/schema.json"
+)
+
+
+def _literal_expr(value: str) -> dict[str, Any]:
+    return {"expr": {"Literal": {"Value": value}}}
+
+
+def _build_projection(binding: FieldBinding) -> dict[str, Any]:
+    kind = "Measure" if binding.is_measure else "Column"
+    return {
+        "field": {
+            kind: {
+                "Expression": {"SourceRef": {"Entity": binding.entity}},
+                "Property": binding.property,
+            }
+        },
+        "queryRef": f"{binding.entity}.{binding.property}",
+        "nativeQueryRef": binding.property,
+    }
+
+
+def _build_visual_json(visual: VisualSpec, z_index: int, tab_order: int) -> dict[str, Any]:
+    box = grid_to_pixels(visual.grid)
+    query_state: dict[str, dict[str, Any]] = {}
+    for b in visual.bindings:
+        bucket = query_state.setdefault(b.role, {"projections": []})
+        bucket["projections"].append(_build_projection(b))
+
+    escaped_title = visual.title.replace("'", "''")
+    escaped_alt = (visual.alt_text or visual.title).replace("'", "''")
+
+    return {
+        "$schema": SCHEMA_VISUAL,
+        "name": visual.id,
+        "position": {
+            "x": box.x,
+            "y": box.y,
+            "width": box.width,
+            "height": box.height,
+            "z": z_index,
+            "tabOrder": tab_order,
+        },
+        "visual": {
+            "visualType": visual.visual_type,
+            "query": {"queryState": query_state},
+            "visualContainerObjects": {
+                "title": [
+                    {
+                        "properties": {
+                            "show": _literal_expr("true"),
+                            "text": _literal_expr(f"'{escaped_title}'"),
+                        }
+                    }
+                ],
+                "general": [
+                    {
+                        "properties": {
+                            "altText": _literal_expr(f"'{escaped_alt}'"),
+                        }
+                    }
+                ],
+            },
+        },
+    }
+
+
+def compile_pbir_report(
+    report_spec: ReportSpec,
+    report_dir: Path,
+    semantic_model_folder_name: str,
+) -> list[Path]:
+    """Compile ReportSpec into a PBIR Report directory."""
+    defn_dir = report_dir / "definition"
+    pages_dir = defn_dir / "pages"
+    resources_dir = report_dir / "StaticResources" / "SharedResources" / "BaseThemes"
+    pages_dir.mkdir(parents=True, exist_ok=True)
+    resources_dir.mkdir(parents=True, exist_ok=True)
+
+    written: list[Path] = []
+
+    # Custom accessible theme resource
+    theme_path = resources_dir / "AccessibleTheme.json"
+    theme_path.write_text(json.dumps(build_accessible_theme(), indent=2) + "\n", encoding="utf-8")
+    written.append(theme_path)
+
+    # definition.pbir
+    pbir_path = report_dir / "definition.pbir"
+    pbir_path.write_text(
+        json.dumps(
+            {
+                "$schema": SCHEMA_DEFINITION_PBIR,
+                "version": "4.0",
+                "datasetReference": {"byPath": {"path": f"../{semantic_model_folder_name}"}},
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    written.append(pbir_path)
+
+    # definition/version.json
+    ver_path = defn_dir / "version.json"
+    ver_path.write_text(
+        json.dumps({"$schema": SCHEMA_VERSION, "version": "2.0.0"}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    written.append(ver_path)
+
+    # definition/report.json
+    report_path = defn_dir / "report.json"
+    report_path.write_text(
+        json.dumps(
+            {
+                "$schema": SCHEMA_REPORT,
+                "themeCollection": {
+                    "baseTheme": {
+                        "name": "CY24SU10",
+                        "reportVersionAtImport": {
+                            "visual": "1.8.95",
+                            "report": "2.0.95",
+                            "page": "1.3.95",
+                        },
+                        "type": "SharedResources",
+                    }
+                },
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    written.append(report_path)
+
+    # definition/pages/pages.json
+    page_ids = [p.id for p in report_spec.pages]
+    pages_meta_path = pages_dir / "pages.json"
+    pages_meta_payload: dict[str, Any] = {
+        "$schema": SCHEMA_PAGES_META,
+        "pageOrder": page_ids,
+    }
+    if page_ids:
+        pages_meta_payload["activePageName"] = page_ids[0]
+    pages_meta_path.write_text(json.dumps(pages_meta_payload, indent=2) + "\n", encoding="utf-8")
+    written.append(pages_meta_path)
+
+    # Pages and visuals
+    for page in report_spec.pages:
+        p_dir = pages_dir / page.id
+        v_root = p_dir / "visuals"
+        v_root.mkdir(parents=True, exist_ok=True)
+
+        p_json = p_dir / "page.json"
+        p_json.write_text(
+            json.dumps(
+                {
+                    "$schema": SCHEMA_PAGE,
+                    "name": page.id,
+                    "displayName": page.display_name,
+                    "displayOption": "FitToPage",
+                    "width": PAGE_WIDTH,
+                    "height": PAGE_HEIGHT,
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        written.append(p_json)
+
+        for idx, visual in enumerate(page.visuals):
+            v_dir = v_root / visual.id
+            v_dir.mkdir(parents=True, exist_ok=True)
+            v_json = v_dir / "visual.json"
+            v_json.write_text(
+                json.dumps(_build_visual_json(visual, z_index=idx, tab_order=idx), indent=2) + "\n",
+                encoding="utf-8",
+            )
+            written.append(v_json)
+
+    return written
