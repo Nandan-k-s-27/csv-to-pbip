@@ -1,0 +1,78 @@
+{
+  "csv_to_pbip_version": "0.1.0",
+  "dataset_name": "nyc_tlc",
+  "project_name": "NycTlc",
+  "mode": "mock",
+  "include_sample_rows": true,
+  "stages": {
+    "profile": {
+      "attempts": 1,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "prompt_version": "deterministic",
+      "prompt_hashes": [],
+      "duration_ms": 652.34
+    },
+    "analysis": {
+      "attempts": 1,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "prompt_version": "v1",
+      "prompt_hashes": [
+        "f519d867821f01fd"
+      ],
+      "duration_ms": 4.61
+    },
+    "model": {
+      "attempts": 1,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "prompt_version": "v1",
+      "prompt_hashes": [
+        "ca2ae1cbebbde813"
+      ],
+      "duration_ms": 4.53
+    },
+    "dax": {
+      "attempts": 1,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "prompt_version": "v1",
+      "prompt_hashes": [
+        "e427f1cd7806b306"
+      ],
+      "duration_ms": 2.87
+    },
+    "report": {
+      "attempts": 1,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "prompt_version": "v1",
+      "prompt_hashes": [
+        "213be786d72de59c"
+      ],
+      "duration_ms": 2.54
+    }
+  },
+  "total_input_tokens": 0,
+  "total_output_tokens": 0,
+  "total_cost_usd": 0.0,
+  "total_duration_ms": 1146.15,
+  "validation": {
+    "passed": true,
+    "schema_valid": true,
+    "tmdl_valid": true,
+    "integrity_valid": true,
+    "dax_lint_valid": true,
+    "layout_valid": true,
+    "files_checked": 21,
+    "visual_fields_checked": 19,
+    "measures_checked": 16,
+    "errors": []
+  }
+}

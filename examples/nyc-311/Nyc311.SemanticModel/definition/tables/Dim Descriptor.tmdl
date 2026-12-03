@@ -1,0 +1,21 @@
+/// Dimension table for Descriptor.
+table 'Dim Descriptor'
+	lineageTag: c74a2938-1d14-5b33-9d92-4babdc119086
+
+	/// Inferred from type=text, distinct=635
+	column Descriptor
+		dataType: string
+		isKey
+		summarizeBy: none
+		sourceColumn: descriptor
+		lineageTag: 315f9e7d-16f2-5bae-8dca-1cfbd2776600
+
+	partition 'Dim Descriptor' = m
+		mode: import
+		source =
+			let
+			    Source = Parquet.Document(File.Contents(SourcePath)),
+			    SelectedColumns = Table.SelectColumns(Source, {"descriptor"}),
+			    DistinctRows = Table.Distinct(SelectedColumns)
+			in
+			    DistinctRows

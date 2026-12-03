@@ -1,0 +1,36 @@
+{
+  "name": "CsvToPbipAccessible",
+  "dataColors": [
+    "#1B365D",
+    "#005A9E",
+    "#006B5C",
+    "#B32D00",
+    "#5C2D91",
+    "#107C10"
+  ],
+  "background": "#FFFFFF",
+  "foreground": "#1F2937",
+  "tableAccent": "#1B365D",
+  "textClasses": {
+    "callout": {
+      "fontFace": "Segoe UI",
+      "fontSize": 24,
+      "color": "#1B365D"
+    },
+    "title": {
+      "fontFace": "Segoe UI Semibold",
+      "fontSize": 13,
+      "color": "#111827"
+    },
+    "header": {
+      "fontFace": "Segoe UI Semibold",
+      "fontSize": 11,
+      "color": "#1F2937"
+    },
+    "label": {
+      "fontFace": "Segoe UI",
+      "fontSize": 10,
+      "color": "#374151"
+    }
+  }
+}

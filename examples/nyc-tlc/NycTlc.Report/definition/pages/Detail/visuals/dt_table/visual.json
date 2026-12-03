@@ -1,0 +1,100 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.13.0/schema.json",
+  "name": "dt_table",
+  "position": {
+    "x": 24,
+    "y": 24,
+    "width": 1232,
+    "height": 672,
+    "z": 0,
+    "tabOrder": 0
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Dim Store And Fwd Flag"
+                    }
+                  },
+                  "Property": "Store And Fwd Flag"
+                }
+              },
+              "queryRef": "Dim Store And Fwd Flag.Store And Fwd Flag",
+              "nativeQueryRef": "Store And Fwd Flag"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "Total Records"
+                }
+              },
+              "queryRef": "_Measures.Total Records",
+              "nativeQueryRef": "Total Records"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "Total Vendorid"
+                }
+              },
+              "queryRef": "_Measures.Total Vendorid",
+              "nativeQueryRef": "Total Vendorid"
+            }
+          ]
+        }
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Nyc Tlc Detail Table'"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "general": [
+        {
+          "properties": {
+            "altText": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Detailed summary table.'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

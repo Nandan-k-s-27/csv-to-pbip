@@ -1,0 +1,21 @@
+/// Dimension table for Store And Fwd Flag.
+table 'Dim Store And Fwd Flag'
+	lineageTag: a7b61fba-5b64-5afe-932b-acedf7576295
+
+	/// Inferred from type=text, distinct=2
+	column 'Store And Fwd Flag'
+		dataType: string
+		isKey
+		summarizeBy: none
+		sourceColumn: store_and_fwd_flag
+		lineageTag: 58680419-e478-5474-809d-e5c9142dd8b1
+
+	partition 'Dim Store And Fwd Flag' = m
+		mode: import
+		source =
+			let
+			    Source = Parquet.Document(File.Contents(SourcePath)),
+			    SelectedColumns = Table.SelectColumns(Source, {"store_and_fwd_flag"}),
+			    DistinctRows = Table.Distinct(SelectedColumns)
+			in
+			    DistinctRows

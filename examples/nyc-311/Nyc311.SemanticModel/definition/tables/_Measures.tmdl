@@ -1,0 +1,101 @@
+/// Dedicated measures table for all model KPIs.
+table _Measures
+	lineageTag: 07bc7238-c744-5652-8fcf-8a7cea3b3d7a
+
+	/// Total number of rows in Fact Nyc 311.
+	measure 'Total Records' = COUNTROWS('Fact Nyc 311')
+		formatString: #,0
+		displayFolder: Volume
+		lineageTag: aa99571b-6864-54dd-9c88-23fab6f47af5
+
+	/// Sum of Council District.
+	measure 'Total Council District' = SUM('Fact Nyc 311'[Council District])
+		formatString: #,0
+		displayFolder: Base Metrics
+		lineageTag: c560c3e7-6dcd-51ca-a9d1-c0b852aad39f
+
+	/// Average of Council District.
+	measure 'Avg Council District' = AVERAGE('Fact Nyc 311'[Council District])
+		formatString: #,0
+		displayFolder: Base Metrics
+		lineageTag: cd4c28b3-a971-5c85-8d5b-76ba0b8307fe
+
+	/// Sum of X Coordinate State Plane.
+	measure 'Total X Coordinate State Plane' = SUM('Fact Nyc 311'[X Coordinate State Plane])
+		formatString: #,0
+		displayFolder: Base Metrics
+		lineageTag: 04f1caba-074a-5d1b-9478-3fe599f43a33
+
+	/// Average of X Coordinate State Plane.
+	measure 'Avg X Coordinate State Plane' = AVERAGE('Fact Nyc 311'[X Coordinate State Plane])
+		formatString: #,0
+		displayFolder: Base Metrics
+		lineageTag: 8e2e0d96-4a3f-5167-8e70-bb4262038999
+
+	/// Sum of Y Coordinate State Plane.
+	measure 'Total Y Coordinate State Plane' = SUM('Fact Nyc 311'[Y Coordinate State Plane])
+		formatString: #,0
+		displayFolder: Base Metrics
+		lineageTag: 5a7b4a96-5e9a-5b77-b3ce-ff0d941bc026
+
+	/// Average of Y Coordinate State Plane.
+	measure 'Avg Y Coordinate State Plane' = AVERAGE('Fact Nyc 311'[Y Coordinate State Plane])
+		formatString: #,0
+		displayFolder: Base Metrics
+		lineageTag: 8d5c6fc7-f5ea-5c3e-bf03-97e4ae815ee6
+
+	/// Distinct count of Unique Key.
+	measure 'Distinct Unique Key' = DISTINCTCOUNT('Fact Nyc 311'[Unique Key])
+		formatString: #,0
+		displayFolder: Volume
+		lineageTag: fedb807b-94ec-5381-92f9-a9fad36d5faf
+
+	/// Year-to-date Total Council District.
+	measure 'Total Council District YTD' = TOTALYTD([Total Council District], 'Dim Date'[Date])
+		formatString: #,0
+		displayFolder: Time Intelligence
+		lineageTag: 22f0ab98-280b-5553-b2d3-f90b5e9d1777
+
+	/// Month-to-date Total Council District.
+	measure 'Total Council District MTD' = TOTALMTD([Total Council District], 'Dim Date'[Date])
+		formatString: #,0
+		displayFolder: Time Intelligence
+		lineageTag: 0863b3fd-eb44-57d3-a865-b8b54613bf39
+
+	/// Prior year Total Council District.
+	measure 'Total Council District PY' = CALCULATE([Total Council District], SAMEPERIODLASTYEAR('Dim Date'[Date]))
+		formatString: #,0
+		displayFolder: Time Intelligence
+		lineageTag: cff23f34-0e96-5913-8b08-d2cc957ee9cf
+
+	/// Year-over-year percentage change for Total Council District.
+	measure 'Total Council District YoY %' = VAR CurrentVal = [Total Council District] VAR PriorVal = CALCULATE([Total Council District], SAMEPERIODLASTYEAR('Dim Date'[Date])) RETURN DIVIDE(CurrentVal - PriorVal, PriorVal, BLANK())
+		formatString: 0.0%
+		displayFolder: Time Intelligence
+		lineageTag: 9002bc24-2b4f-546f-b084-c8cad1b69bcd
+
+	/// Share of Total Council District across Dim Agency[Agency].
+	measure 'Total Council District % of Total' = DIVIDE([Total Council District], CALCULATE([Total Council District], ALLSELECTED('Dim Agency'[Agency])), 0)
+		formatString: 0.0%
+		displayFolder: Share & Ranking
+		lineageTag: 0f3a7c54-bfc4-5aa3-98e9-4010fe12335f
+
+	/// Average elapsed hours between start and completion timestamps.
+	measure 'Avg Resolution Hours' = AVERAGEX(FILTER('Fact Nyc 311', NOT(ISBLANK('Fact Nyc 311'[Created Date])) && NOT(ISBLANK('Fact Nyc 311'[Closed Date]))), DATEDIFF('Fact Nyc 311'[Created Date], 'Fact Nyc 311'[Closed Date], HOUR))
+		formatString: #,0.0
+		displayFolder: Service KPIs
+		lineageTag: 43ef59e3-f609-513f-92df-c56d8db5d168
+
+	/// Percentage of closed records resolved within 48 hours.
+	measure '% Closed Within 48h SLA' = DIVIDE(COUNTROWS(FILTER('Fact Nyc 311', NOT(ISBLANK('Fact Nyc 311'[Closed Date])) && DATEDIFF('Fact Nyc 311'[Created Date], 'Fact Nyc 311'[Closed Date], HOUR) <= 48)), COUNTROWS(FILTER('Fact Nyc 311', NOT(ISBLANK('Fact Nyc 311'[Closed Date])))), 0)
+		formatString: 0.0%
+		displayFolder: Service KPIs
+		lineageTag: 340e9911-8863-5d72-94a7-07234e777600
+
+	partition _Measures = m
+		mode: import
+		source =
+			let
+			    Source = #table({"_Placeholder"}, {})
+			in
+			    Source

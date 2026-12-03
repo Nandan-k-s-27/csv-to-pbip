@@ -1,0 +1,107 @@
+/// Dedicated measures table for all model KPIs.
+table _Measures
+	lineageTag: 07bc7238-c744-5652-8fcf-8a7cea3b3d7a
+
+	/// Total number of rows in Fact Nyc Tlc.
+	measure 'Total Records' = COUNTROWS('Fact Nyc Tlc')
+		formatString: #,0
+		displayFolder: Volume
+		lineageTag: aa99571b-6864-54dd-9c88-23fab6f47af5
+
+	/// Sum of Vendorid.
+	measure 'Total Vendorid' = SUM('Fact Nyc Tlc'[Vendorid])
+		formatString: #,0
+		displayFolder: Base Metrics
+		lineageTag: cdaf3943-1617-549b-a28a-568238296557
+
+	/// Average of Vendorid.
+	measure 'Avg Vendorid' = AVERAGE('Fact Nyc Tlc'[Vendorid])
+		formatString: #,0
+		displayFolder: Base Metrics
+		lineageTag: 10077e8d-cae4-55d2-87dc-8b84e8208ff0
+
+	/// Sum of Passenger Count.
+	measure 'Total Passenger Count' = SUM('Fact Nyc Tlc'[Passenger Count])
+		formatString: #,0
+		displayFolder: Base Metrics
+		lineageTag: ea2750d4-fec8-56e7-afeb-97c146098584
+
+	/// Average of Passenger Count.
+	measure 'Avg Passenger Count' = AVERAGE('Fact Nyc Tlc'[Passenger Count])
+		formatString: #,0
+		displayFolder: Base Metrics
+		lineageTag: d6b73a91-0fb1-5fc0-a20b-6db9afa1764d
+
+	/// Sum of Trip Distance.
+	measure 'Total Trip Distance' = SUM('Fact Nyc Tlc'[Trip Distance])
+		formatString: #,0.00
+		displayFolder: Base Metrics
+		lineageTag: dfba0413-25c1-5b6b-8587-b986b5672c81
+
+	/// Average of Trip Distance.
+	measure 'Avg Trip Distance' = AVERAGE('Fact Nyc Tlc'[Trip Distance])
+		formatString: #,0.00
+		displayFolder: Base Metrics
+		lineageTag: 6fad918a-8ab7-5dd6-85c6-cfdfef7bc7d5
+
+	/// Sum of Ratecodeid.
+	measure 'Total Ratecodeid' = SUM('Fact Nyc Tlc'[Ratecodeid])
+		formatString: #,0
+		displayFolder: Base Metrics
+		lineageTag: aec54c78-0d26-5a39-a3df-b82ba37e5cfc
+
+	/// Average of Ratecodeid.
+	measure 'Avg Ratecodeid' = AVERAGE('Fact Nyc Tlc'[Ratecodeid])
+		formatString: #,0
+		displayFolder: Base Metrics
+		lineageTag: 9459cda5-7c5f-588d-ab03-d9e0a4014079
+
+	/// Year-to-date Total Vendorid.
+	measure 'Total Vendorid YTD' = TOTALYTD([Total Vendorid], 'Dim Date'[Date])
+		formatString: #,0
+		displayFolder: Time Intelligence
+		lineageTag: b3c602e2-b99a-5d6b-a459-4cc044c5c20d
+
+	/// Month-to-date Total Vendorid.
+	measure 'Total Vendorid MTD' = TOTALMTD([Total Vendorid], 'Dim Date'[Date])
+		formatString: #,0
+		displayFolder: Time Intelligence
+		lineageTag: dceb891e-3ba5-5f5a-90eb-f13774b950ee
+
+	/// Prior year Total Vendorid.
+	measure 'Total Vendorid PY' = CALCULATE([Total Vendorid], SAMEPERIODLASTYEAR('Dim Date'[Date]))
+		formatString: #,0
+		displayFolder: Time Intelligence
+		lineageTag: 8e008904-1988-5a26-96fd-60f27f5c1860
+
+	/// Year-over-year percentage change for Total Vendorid.
+	measure 'Total Vendorid YoY %' = VAR CurrentVal = [Total Vendorid] VAR PriorVal = CALCULATE([Total Vendorid], SAMEPERIODLASTYEAR('Dim Date'[Date])) RETURN DIVIDE(CurrentVal - PriorVal, PriorVal, BLANK())
+		formatString: 0.0%
+		displayFolder: Time Intelligence
+		lineageTag: 31763ddc-77bc-5db6-9666-dbc0db92d28d
+
+	/// Share of Total Vendorid across Dim Store And Fwd Flag[Store And Fwd Flag].
+	measure 'Total Vendorid % of Total' = DIVIDE([Total Vendorid], CALCULATE([Total Vendorid], ALLSELECTED('Dim Store And Fwd Flag'[Store And Fwd Flag])), 0)
+		formatString: 0.0%
+		displayFolder: Share & Ranking
+		lineageTag: 85b0cadd-d620-5f9c-bdd4-fab513b04d9b
+
+	/// Average elapsed hours between start and completion timestamps.
+	measure 'Avg Resolution Hours' = AVERAGEX(FILTER('Fact Nyc Tlc', NOT(ISBLANK('Fact Nyc Tlc'[Tpep Pickup Datetime])) && NOT(ISBLANK('Fact Nyc Tlc'[Tpep Dropoff Datetime]))), DATEDIFF('Fact Nyc Tlc'[Tpep Pickup Datetime], 'Fact Nyc Tlc'[Tpep Dropoff Datetime], HOUR))
+		formatString: #,0.0
+		displayFolder: Service KPIs
+		lineageTag: 43ef59e3-f609-513f-92df-c56d8db5d168
+
+	/// Percentage of closed records resolved within 48 hours.
+	measure '% Closed Within 48h SLA' = DIVIDE(COUNTROWS(FILTER('Fact Nyc Tlc', NOT(ISBLANK('Fact Nyc Tlc'[Tpep Dropoff Datetime])) && DATEDIFF('Fact Nyc Tlc'[Tpep Pickup Datetime], 'Fact Nyc Tlc'[Tpep Dropoff Datetime], HOUR) <= 48)), COUNTROWS(FILTER('Fact Nyc Tlc', NOT(ISBLANK('Fact Nyc Tlc'[Tpep Dropoff Datetime])))), 0)
+		formatString: 0.0%
+		displayFolder: Service KPIs
+		lineageTag: 340e9911-8863-5d72-94a7-07234e777600
+
+	partition _Measures = m
+		mode: import
+		source =
+			let
+			    Source = #table({"_Placeholder"}, {})
+			in
+			    Source

@@ -1,0 +1,21 @@
+/// Dimension table for Location Type.
+table 'Dim Location Type'
+	lineageTag: 1a10ba26-5351-5612-9b90-5fc5d31b1531
+
+	/// Inferred from type=text, distinct=97
+	column 'Location Type'
+		dataType: string
+		isKey
+		summarizeBy: none
+		sourceColumn: location_type
+		lineageTag: c950944e-8df5-5c75-91ec-b07d6bc2f8ef
+
+	partition 'Dim Location Type' = m
+		mode: import
+		source =
+			let
+			    Source = Parquet.Document(File.Contents(SourcePath)),
+			    SelectedColumns = Table.SelectColumns(Source, {"location_type"}),
+			    DistinctRows = Table.Distinct(SelectedColumns)
+			in
+			    DistinctRows

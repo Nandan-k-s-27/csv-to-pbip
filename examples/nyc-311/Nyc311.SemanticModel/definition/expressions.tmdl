@@ -1,0 +1,2 @@
+expression SourcePath = "data/cleaned/nyc_311.parquet" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: 67f8d7ca-5f91-56fe-967c-c4dc49ca90ed

@@ -1,0 +1,172 @@
+/// Fact table at grain: One row per nyc_tlc record.
+table 'Fact Nyc Tlc'
+	lineageTag: fb20a0cc-2f1e-5e1c-baf3-568623a91a31
+
+	/// Inferred from type=int, distinct=3
+	column Vendorid
+		dataType: int64
+		summarizeBy: sum
+		formatString: #,0
+		sourceColumn: VendorID
+		lineageTag: 7d773e49-f65e-5b88-9c32-dd45ee35a653
+
+	/// Inferred from type=datetime, distinct=120372
+	column 'Tpep Pickup Datetime'
+		dataType: dateTime
+		summarizeBy: none
+		formatString: yyyy-MM-dd
+		sourceColumn: tpep_pickup_datetime
+		lineageTag: d3f397da-e0fa-5af9-8e4a-1e361c293276
+
+	/// Inferred from type=datetime, distinct=120681
+	column 'Tpep Dropoff Datetime'
+		dataType: dateTime
+		summarizeBy: none
+		formatString: yyyy-MM-dd
+		sourceColumn: tpep_dropoff_datetime
+		lineageTag: 08f8adbf-c669-54e1-aa93-765279d3d14e
+
+	/// Inferred from type=int, distinct=7
+	column 'Passenger Count'
+		dataType: int64
+		summarizeBy: sum
+		formatString: #,0
+		sourceColumn: passenger_count
+		lineageTag: 34eddcb0-7f3b-503c-bb2a-0a12fab5d22f
+
+	/// Inferred from type=decimal, distinct=2960
+	column 'Trip Distance'
+		dataType: double
+		summarizeBy: sum
+		formatString: #,0.00
+		sourceColumn: trip_distance
+		lineageTag: 5e5c8111-7c81-5b1a-9be8-d5338b591e8d
+
+	/// Inferred from type=int, distinct=7
+	column Ratecodeid
+		dataType: int64
+		summarizeBy: sum
+		formatString: #,0
+		sourceColumn: RatecodeID
+		lineageTag: fb27bbf7-13ca-53db-b74a-d38bd56f1a44
+
+	/// Inferred from type=int, distinct=247
+	column Pulocationid
+		dataType: int64
+		summarizeBy: sum
+		formatString: #,0
+		sourceColumn: PULocationID
+		lineageTag: aceb5e28-6347-5c76-a615-2a5b9eb25764
+
+	/// Inferred from type=int, distinct=256
+	column Dolocationid
+		dataType: int64
+		summarizeBy: sum
+		formatString: #,0
+		sourceColumn: DOLocationID
+		lineageTag: 3eea7d88-1e57-546e-8daa-387566aa3173
+
+	/// Inferred from type=int, distinct=4
+	column 'Payment Type'
+		dataType: int64
+		summarizeBy: sum
+		formatString: #,0
+		sourceColumn: payment_type
+		lineageTag: e19dc1db-31c0-5209-a0bd-a74a07f692a0
+
+	/// Inferred from type=decimal, distinct=1331
+	column 'Fare Amount'
+		dataType: double
+		summarizeBy: sum
+		formatString: #,0.00
+		sourceColumn: fare_amount
+		lineageTag: 1529acd2-c11d-5d02-89c3-ac5d2b7ae924
+
+	/// Inferred from type=decimal, distinct=34
+	column Extra
+		dataType: double
+		summarizeBy: sum
+		formatString: #,0.00
+		sourceColumn: extra
+		lineageTag: e14bbb25-e273-577b-842e-19a92201c4e2
+
+	/// Inferred from type=decimal, distinct=3
+	column 'Mta Tax'
+		dataType: double
+		summarizeBy: sum
+		formatString: #,0.00
+		sourceColumn: mta_tax
+		lineageTag: 517c6d23-3936-5d86-9de0-2d1cf5ba987a
+
+	/// Inferred from type=decimal, distinct=2585
+	column 'Tip Amount'
+		dataType: double
+		summarizeBy: sum
+		formatString: #,0.00
+		sourceColumn: tip_amount
+		lineageTag: 73f9ee76-e6c9-5fd7-b938-18552cca0905
+
+	/// Inferred from type=decimal, distinct=339
+	column 'Tolls Amount'
+		dataType: double
+		summarizeBy: sum
+		formatString: #,0.00
+		sourceColumn: tolls_amount
+		lineageTag: c993330d-faab-55e8-b5d5-d6b815fce4bd
+
+	/// Inferred from type=decimal, distinct=3
+	column 'Improvement Surcharge'
+		dataType: double
+		summarizeBy: sum
+		formatString: #,0.00
+		sourceColumn: improvement_surcharge
+		lineageTag: 10c61045-d6da-5c6d-a287-0ba6ed2d19aa
+
+	/// Inferred from type=decimal, distinct=9129
+	column 'Total Amount'
+		dataType: double
+		summarizeBy: sum
+		formatString: #,0.00
+		sourceColumn: total_amount
+		lineageTag: 38a95177-74c3-56d2-921f-2d60e85e3a02
+
+	/// Inferred from type=decimal, distinct=3
+	column 'Congestion Surcharge'
+		dataType: double
+		summarizeBy: sum
+		formatString: #,0.00
+		sourceColumn: congestion_surcharge
+		lineageTag: 4fec4a1e-25fc-5161-b3a4-c84bcedc8a38
+
+	/// Inferred from type=decimal, distinct=6
+	column 'Airport Fee'
+		dataType: double
+		summarizeBy: sum
+		formatString: #,0.00
+		sourceColumn: Airport_fee
+		lineageTag: 2267cb1d-e111-5a73-a226-3c3925aa8616
+
+	/// Inferred from type=decimal, distinct=3
+	column 'Cbd Congestion Fee'
+		dataType: double
+		summarizeBy: sum
+		formatString: #,0.00
+		sourceColumn: cbd_congestion_fee
+		lineageTag: a22d3c96-5683-57df-8d48-8a0a1f9968a6
+
+	/// Foreign key to Dim Store And Fwd Flag.
+	column 'Store And Fwd Flag'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: store_and_fwd_flag
+		lineageTag: ec18658b-4928-5b8b-95ea-c335289858f5
+
+	partition 'Fact Nyc Tlc' = m
+		mode: import
+		source =
+			let
+			    Source = Parquet.Document(File.Contents(SourcePath)),
+			    SelectedColumns = Table.SelectColumns(Source, {"VendorID", "tpep_pickup_datetime", "tpep_dropoff_datetime", "passenger_count", "trip_distance", "RatecodeID", "PULocationID", "DOLocationID", "payment_type", "fare_amount", "extra", "mta_tax", "tip_amount", "tolls_amount", "improvement_surcharge", "total_amount", "congestion_surcharge", "Airport_fee", "cbd_congestion_fee", "store_and_fwd_flag"})
+			in
+			    SelectedColumns

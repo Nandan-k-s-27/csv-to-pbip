@@ -1,0 +1,89 @@
+/// Conformed calendar date dimension marked as the model date table.
+table 'Dim Date'
+	lineageTag: d79ab0dc-d489-5331-ad9e-2e11cfed6136
+	dataCategory: Time
+
+	/// Calendar date primary key.
+	column Date
+		dataType: dateTime
+		isKey
+		summarizeBy: none
+		formatString: yyyy-MM-dd
+		dataCategory: Time
+		sourceColumn: Date
+		lineageTag: 07b55bad-c55b-58a2-b97d-c331d13ec847
+
+	/// Calendar year.
+	column Year
+		dataType: int64
+		summarizeBy: none
+		formatString: 0
+		sourceColumn: Year
+		lineageTag: 83a394e3-1801-5749-8abe-c3d67ec22ce0
+
+	/// Calendar quarter label (Q1-Q4).
+	column Quarter
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Quarter
+		lineageTag: e70e51cc-7608-56d9-acf1-55dc38db0465
+
+	/// Numeric month 1-12 for sorting.
+	column MonthNumber
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: MonthNumber
+		lineageTag: 04bf9882-a617-5091-9a6b-76ee99856d37
+
+	/// Calendar month name.
+	column MonthName
+		dataType: string
+		summarizeBy: none
+		sortByColumn: MonthNumber
+		sourceColumn: MonthName
+		lineageTag: a501af1d-e2c1-55e6-ba8d-ebc74e14737c
+
+	/// Year-Month label (YYYY-MM).
+	column YearMonth
+		dataType: string
+		summarizeBy: none
+		sourceColumn: YearMonth
+		lineageTag: 03a8c06e-f3a9-5f77-b792-2490bbdcd2d2
+
+	hierarchy Calendar
+		lineageTag: 2e655acc-84d3-541f-9180-aa807d50639d
+
+		level Year
+			lineageTag: df21205d-59a3-5ec9-97a6-f98eeef441a3
+			column: Year
+
+		level Quarter
+			lineageTag: 92538414-179b-5d6b-a56b-35a735326e01
+			column: Quarter
+
+		level Month
+			lineageTag: ab3f11f9-356d-5b98-a9da-f41181df00ea
+			column: MonthName
+
+		level Date
+			lineageTag: 1af6e6e6-8b01-50de-90ec-a573a692bd8f
+			column: Date
+
+	partition 'Dim Date' = m
+		mode: import
+		source =
+			let
+			    StartDate = #date(2020, 1, 1),
+			    EndDate = #date(2030, 12, 31),
+			    DayCount = Duration.Days(EndDate - StartDate) + 1,
+			    DateList = List.Dates(StartDate, DayCount, #duration(1, 0, 0, 0)),
+			    ToTable = Table.FromList(DateList, Splitter.SplitByNothing(), {"Date"}),
+			    TypedDate = Table.TransformColumnTypes(ToTable, {{"Date", type date}}),
+			    AddYear = Table.AddColumn(TypedDate, "Year", each Date.Year([Date]), Int64.Type),
+			    AddQuarter = Table.AddColumn(AddYear, "Quarter", each "Q" & Number.ToText(Date.QuarterOfYear([Date])), type text),
+			    AddMonthNum = Table.AddColumn(AddQuarter, "MonthNumber", each Date.Month([Date]), Int64.Type),
+			    AddMonthName = Table.AddColumn(AddMonthNum, "MonthName", each Date.ToText([Date], "MMMM"), type text),
+			    AddYearMonth = Table.AddColumn(AddMonthName, "YearMonth", each Date.ToText([Date], "yyyy-MM"), type text)
+			in
+			    AddYearMonth

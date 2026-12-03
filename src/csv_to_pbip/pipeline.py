@@ -1,0 +1,258 @@
+"""End-to-end orchestrator: profile -> analysis -> model -> measures -> report -> compile -> validate."""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from csv_to_pbip import __version__
+from csv_to_pbip.agents import (
+    AnalysisAgent,
+    AnthropicClient,
+    DaxAgent,
+    LLMClient,
+    MockClient,
+    ModelAgent,
+    ReportAgent,
+)
+from csv_to_pbip.compilers import compile_pbir_report, compile_semantic_model, write_pbip_file
+from csv_to_pbip.dax_patterns import compile_measure_set
+from csv_to_pbip.ingest import load_dataset, profile_dataframe
+from csv_to_pbip.specs.profile import ProfileSpec
+from csv_to_pbip.validators import ValidationReport, validate_pbip_project
+from csv_to_pbip.validators.dax_patterns_lint import lint_compiled_measures
+from csv_to_pbip.validators.layout_check import validate_report_layout
+
+logger = logging.getLogger(__name__)
+
+
+class StageTelemetry(BaseModel):
+    """Per-stage execution metrics."""
+
+    attempts: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+    prompt_version: str
+    prompt_hashes: list[str]
+    duration_ms: float
+
+
+class RunManifest(BaseModel):
+    """Run manifest written to run_manifest.json for reproducibility and observability."""
+
+    csv_to_pbip_version: str
+    dataset_name: str
+    project_name: str
+    mode: str
+    include_sample_rows: bool
+    stages: dict[str, StageTelemetry] = Field(default_factory=dict)
+    total_input_tokens: int = 0
+    total_output_tokens: int = 0
+    total_cost_usd: float = 0.0
+    total_duration_ms: float = 0.0
+    validation: ValidationReport
+
+
+def _sanitize_project_name(raw: str) -> str:
+    parts = [p for p in raw.replace("-", "_").split("_") if p]
+    return "".join(p.capitalize() for p in parts) or "Project"
+
+
+def run_pipeline(
+    input_path: Path,
+    out_dir: Path,
+    *,
+    mock: bool = False,
+    include_sample_rows: bool = True,
+    max_rows: int | None = 200_000,
+    allow_custom_dax: bool = False,
+    project_name: str | None = None,
+    source_path_param: str | None = None,
+    llm_client: LLMClient | None = None,
+) -> RunManifest:
+    """Execute the full csv-to-pbip pipeline and validate the generated PBIP."""
+    t_start = time.perf_counter()
+    dataset_name = input_path.stem
+    proj_name = project_name or _sanitize_project_name(dataset_name)
+    client: LLMClient = llm_client or (MockClient() if mock else AnthropicClient())
+    mode = "mock" if isinstance(client, MockClient) else "anthropic"
+
+    # 1. Deterministic ingestion & profiling
+    t0 = time.perf_counter()
+    df, _meta = load_dataset(input_path, max_rows=max_rows)
+    effective_source = source_path_param or f"data/cleaned/{dataset_name}.parquet"
+    profile: ProfileSpec = profile_dataframe(
+        df,
+        dataset_name=dataset_name,
+        source_path=effective_source,
+        include_sample_rows=include_sample_rows,
+    )
+    prof_ms = round((time.perf_counter() - t0) * 1000, 2)
+
+    stages: dict[str, StageTelemetry] = {
+        "profile": StageTelemetry(
+            attempts=1,
+            input_tokens=0,
+            output_tokens=0,
+            cost_usd=0.0,
+            prompt_version="deterministic",
+            prompt_hashes=[],
+            duration_ms=prof_ms,
+        )
+    }
+
+    # 2. Analysis Agent
+    t0 = time.perf_counter()
+    analysis_res = AnalysisAgent(client).run(profile)
+    analysis = analysis_res.spec
+    stages["analysis"] = StageTelemetry(
+        attempts=analysis_res.attempts,
+        input_tokens=analysis_res.total_input_tokens,
+        output_tokens=analysis_res.total_output_tokens,
+        cost_usd=analysis_res.total_cost_usd,
+        prompt_version=analysis_res.prompt_version,
+        prompt_hashes=analysis_res.prompt_hashes,
+        duration_ms=round((time.perf_counter() - t0) * 1000, 2),
+    )
+
+    # 3. Model Agent
+    t0 = time.perf_counter()
+    model_res = ModelAgent(client).run(analysis, profile)
+    model_spec = model_res.spec
+    stages["model"] = StageTelemetry(
+        attempts=model_res.attempts,
+        input_tokens=model_res.total_input_tokens,
+        output_tokens=model_res.total_output_tokens,
+        cost_usd=model_res.total_cost_usd,
+        prompt_version=model_res.prompt_version,
+        prompt_hashes=model_res.prompt_hashes,
+        duration_ms=round((time.perf_counter() - t0) * 1000, 2),
+    )
+
+    # 4. DAX Measure Agent (with lint retry loop up to 3 retries)
+    t0 = time.perf_counter()
+    dax_agent = DaxAgent(client)
+    dax_res = dax_agent.run(analysis, model_spec)
+    compiled_measures = compile_measure_set(dax_res.spec, allow_custom_dax=allow_custom_dax)
+    dax_lint = lint_compiled_measures(compiled_measures, model_spec, allow_custom_dax=allow_custom_dax)
+    dax_attempts = dax_res.attempts
+    for _retry in range(3):
+        if dax_lint.passed:
+            break
+        err_feedback = "\n".join(dax_lint.errors)
+        dax_res = dax_agent.run_with_prompt(
+            f"Fix DAX lint errors:\n{err_feedback}\n\n"
+            f"ANALYSIS_JSON:\n{analysis.model_dump_json()}\n\n"
+            f"MODEL_JSON:\n{model_spec.model_dump_json()}"
+        )
+        compiled_measures = compile_measure_set(dax_res.spec, allow_custom_dax=allow_custom_dax)
+        dax_lint = lint_compiled_measures(
+            compiled_measures, model_spec, allow_custom_dax=allow_custom_dax
+        )
+        dax_attempts += dax_res.attempts
+    if not dax_lint.passed:
+        raise ValueError(f"DAX linting failed after retries: {dax_lint.errors}")
+
+    stages["dax"] = StageTelemetry(
+        attempts=dax_attempts,
+        input_tokens=dax_res.total_input_tokens,
+        output_tokens=dax_res.total_output_tokens,
+        cost_usd=dax_res.total_cost_usd,
+        prompt_version=dax_res.prompt_version,
+        prompt_hashes=dax_res.prompt_hashes,
+        duration_ms=round((time.perf_counter() - t0) * 1000, 2),
+    )
+
+    # 5. Report Agent (with layout retry loop up to 3 retries)
+    t0 = time.perf_counter()
+    report_agent = ReportAgent(client)
+    rep_res = report_agent.run(analysis, model_spec, dax_res.spec)
+    layout_res = validate_report_layout(rep_res.spec)
+    rep_attempts = rep_res.attempts
+    for _retry in range(3):
+        if layout_res.passed:
+            break
+        err_feedback = "\n".join(layout_res.errors)
+        rep_res = report_agent.run_with_prompt(
+            f"Fix layout errors:\n{err_feedback}\n\n"
+            f"ANALYSIS_JSON:\n{analysis.model_dump_json()}\n\n"
+            f"MODEL_JSON:\n{model_spec.model_dump_json()}\n\n"
+            f"MEASURES_JSON:\n{dax_res.spec.model_dump_json()}"
+        )
+        layout_res = validate_report_layout(rep_res.spec)
+        rep_attempts += rep_res.attempts
+    if not layout_res.passed:
+        raise ValueError(f"Report layout failed after retries: {layout_res.errors}")
+
+    stages["report"] = StageTelemetry(
+        attempts=rep_attempts,
+        input_tokens=rep_res.total_input_tokens,
+        output_tokens=rep_res.total_output_tokens,
+        cost_usd=rep_res.total_cost_usd,
+        prompt_version=rep_res.prompt_version,
+        prompt_hashes=rep_res.prompt_hashes,
+        duration_ms=round((time.perf_counter() - t0) * 1000, 2),
+    )
+
+    # 6. Deterministic Compilation
+    out_dir.mkdir(parents=True, exist_ok=True)
+    sm_folder = f"{proj_name}.SemanticModel"
+    rep_folder = f"{proj_name}.Report"
+    compile_semantic_model(
+        model_spec,
+        out_dir / sm_folder,
+        compiled_measures=compiled_measures,
+        source_format="parquet",
+    )
+    compile_pbir_report(rep_res.spec, out_dir / rep_folder, sm_folder)
+    write_pbip_file(out_dir, proj_name, rep_folder)
+
+    # 7. Unified Validation Gate
+    validation = validate_pbip_project(
+        out_dir,
+        model_spec=model_spec,
+        compiled_measures=compiled_measures,
+        report_spec=rep_res.spec,
+        allow_custom_dax=allow_custom_dax,
+    )
+    if not validation.passed:
+        raise ValueError(f"PBIP validation gate failed: {validation.errors}")
+
+    total_in = sum(s.input_tokens for s in stages.values())
+    total_out = sum(s.output_tokens for s in stages.values())
+    total_cost = round(sum(s.cost_usd for s in stages.values()), 6)
+    total_ms = round((time.perf_counter() - t_start) * 1000, 2)
+
+    manifest = RunManifest(
+        csv_to_pbip_version=__version__,
+        dataset_name=dataset_name,
+        project_name=proj_name,
+        mode=mode,
+        include_sample_rows=include_sample_rows,
+        stages=stages,
+        total_input_tokens=total_in,
+        total_output_tokens=total_out,
+        total_cost_usd=total_cost,
+        total_duration_ms=total_ms,
+        validation=validation,
+    )
+    manifest_path = out_dir / "run_manifest.json"
+    manifest_path.write_text(manifest.model_dump_json(indent=2) + "\n", encoding="utf-8")
+
+    log_payload: dict[str, Any] = {
+        "event": "pipeline_complete",
+        "project": proj_name,
+        "mode": mode,
+        "tokens": total_in + total_out,
+        "cost_usd": total_cost,
+        "duration_ms": total_ms,
+        "passed": validation.passed,
+    }
+    logger.info(json.dumps(log_payload))
+    return manifest

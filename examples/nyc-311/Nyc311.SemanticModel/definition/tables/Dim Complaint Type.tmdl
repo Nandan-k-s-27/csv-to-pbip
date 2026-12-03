@@ -1,0 +1,21 @@
+/// Dimension table for Complaint Type.
+table 'Dim Complaint Type'
+	lineageTag: 4557384b-defb-553e-bbac-67dac36fc6c0
+
+	/// Inferred from type=text, distinct=160
+	column 'Complaint Type'
+		dataType: string
+		isKey
+		summarizeBy: none
+		sourceColumn: complaint_type
+		lineageTag: edf6ac5d-0959-52c5-a577-378562d4e39c
+
+	partition 'Dim Complaint Type' = m
+		mode: import
+		source =
+			let
+			    Source = Parquet.Document(File.Contents(SourcePath)),
+			    SelectedColumns = Table.SelectColumns(Source, {"complaint_type"}),
+			    DistinctRows = Table.Distinct(SelectedColumns)
+			in
+			    DistinctRows

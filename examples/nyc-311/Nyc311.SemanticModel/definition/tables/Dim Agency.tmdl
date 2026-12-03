@@ -1,0 +1,21 @@
+/// Dimension table for Agency.
+table 'Dim Agency'
+	lineageTag: fff9fbba-ca39-5e87-8426-d9dc18586563
+
+	/// Inferred from type=text, distinct=14
+	column Agency
+		dataType: string
+		isKey
+		summarizeBy: none
+		sourceColumn: agency
+		lineageTag: fe64246c-498c-55e0-9ee2-300053200b05
+
+	partition 'Dim Agency' = m
+		mode: import
+		source =
+			let
+			    Source = Parquet.Document(File.Contents(SourcePath)),
+			    SelectedColumns = Table.SelectColumns(Source, {"agency"}),
+			    DistinctRows = Table.Distinct(SelectedColumns)
+			in
+			    DistinctRows

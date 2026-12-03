@@ -1,0 +1,16 @@
+relationship rel_Fact_Nyc_Tlc_tpep_pickup_datetime_Dim_Date
+	fromColumn: 'Fact Nyc Tlc'.'Tpep Pickup Datetime'
+	toColumn: 'Dim Date'.Date
+	crossFilteringBehavior: oneDirection
+
+relationship rel_Fact_Nyc_Tlc_tpep_dropoff_datetime_Dim_Date
+	fromColumn: 'Fact Nyc Tlc'.'Tpep Dropoff Datetime'
+	toColumn: 'Dim Date'.Date
+	isActive: false
+	crossFilteringBehavior: oneDirection
+
+relationship rel_0_Fact_Nyc_Tlc_Dim_Store_And_Fwd_Flag
+	fromColumn: 'Fact Nyc Tlc'.'Store And Fwd Flag'
+	toColumn: 'Dim Store And Fwd Flag'.'Store And Fwd Flag'
+	crossFilteringBehavior: oneDirection
+

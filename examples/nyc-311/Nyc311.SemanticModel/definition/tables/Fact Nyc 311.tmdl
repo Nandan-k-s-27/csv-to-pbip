@@ -1,0 +1,132 @@
+/// Fact table at grain: One row per nyc_311 record.
+table 'Fact Nyc 311'
+	lineageTag: d72c5e68-3abe-5285-afd9-098563d7824d
+
+	/// Inferred from type=int, distinct=50000
+	column 'Unique Key'
+		dataType: int64
+		isKey
+		isHidden
+		summarizeBy: none
+		sourceColumn: unique_key
+		lineageTag: c6261fff-650f-530c-b1a7-4329ec63cb04
+
+	/// Inferred from type=datetime, distinct=42845
+	column 'Created Date'
+		dataType: dateTime
+		summarizeBy: none
+		formatString: yyyy-MM-dd
+		sourceColumn: created_date
+		lineageTag: ba517c33-be21-5985-a986-9a2e49ec994a
+
+	/// Inferred from type=datetime, distinct=16811
+	column 'Closed Date'
+		dataType: dateTime
+		summarizeBy: none
+		formatString: yyyy-MM-dd
+		sourceColumn: closed_date
+		lineageTag: 59334823-55d1-52c1-9e19-fd31149d01c2
+
+	/// Inferred from type=datetime, distinct=102
+	column 'Due Date'
+		dataType: dateTime
+		summarizeBy: none
+		formatString: yyyy-MM-dd
+		sourceColumn: due_date
+		lineageTag: a3d531fc-f9e0-58b7-87ed-24aad08cd111
+
+	/// Inferred from type=datetime, distinct=18388
+	column 'Resolution Action Updated Date'
+		dataType: dateTime
+		summarizeBy: none
+		formatString: yyyy-MM-dd
+		sourceColumn: resolution_action_updated_date
+		lineageTag: 5b247ce4-27f3-520a-b222-069348ad357a
+
+	/// Inferred from type=int, distinct=51
+	column 'Council District'
+		dataType: int64
+		summarizeBy: sum
+		formatString: #,0
+		sourceColumn: council_district
+		lineageTag: 9afcfa60-147b-56ae-95fc-a977299db7c6
+
+	/// Inferred from type=int, distinct=22210
+	column 'X Coordinate State Plane'
+		dataType: int64
+		summarizeBy: sum
+		formatString: #,0
+		sourceColumn: x_coordinate_state_plane
+		lineageTag: 6196b5f2-8933-5194-8cce-445e7121621c
+
+	/// Inferred from type=int, distinct=23813
+	column 'Y Coordinate State Plane'
+		dataType: int64
+		summarizeBy: sum
+		formatString: #,0
+		sourceColumn: y_coordinate_state_plane
+		lineageTag: 60faa4f0-a035-506f-a772-24d2d88ab72b
+
+	/// Inferred from type=text, distinct=26987
+	column Location
+		dataType: string
+		summarizeBy: none
+		sourceColumn: location
+		lineageTag: ea8c20e0-2433-56a6-9e80-cb157e7720d2
+
+	/// Foreign key to Dim Agency.
+	column Agency
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: agency
+		lineageTag: 20522806-84fc-5903-b1e1-6382bc13f112
+
+	/// Foreign key to Dim Agency Name.
+	column 'Agency Name'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: agency_name
+		lineageTag: 14e9d259-2308-5e7f-bcc5-7f1ecc8a8c67
+
+	/// Foreign key to Dim Complaint Type.
+	column 'Complaint Type'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: complaint_type
+		lineageTag: edae9101-5601-565c-af5b-c24df7b505c1
+
+	/// Foreign key to Dim Descriptor.
+	column Descriptor
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: descriptor
+		lineageTag: 1cef38c3-6151-5403-81cb-93e6025b492f
+
+	/// Foreign key to Dim Descriptor 2.
+	column 'Descriptor 2'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: descriptor_2
+		lineageTag: 2642fd14-22d1-5bf0-9451-f19a03c47a64
+
+	/// Foreign key to Dim Location Type.
+	column 'Location Type'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: location_type
+		lineageTag: 9ac789de-994f-5c07-92cf-0820135bfc92
+
+	partition 'Fact Nyc 311' = m
+		mode: import
+		source =
+			let
+			    Source = Parquet.Document(File.Contents(SourcePath)),
+			    SelectedColumns = Table.SelectColumns(Source, {"unique_key", "created_date", "closed_date", "due_date", "resolution_action_updated_date", "council_district", "x_coordinate_state_plane", "y_coordinate_state_plane", "location", "agency", "agency_name", "complaint_type", "descriptor", "descriptor_2", "location_type"})
+			in
+			    SelectedColumns

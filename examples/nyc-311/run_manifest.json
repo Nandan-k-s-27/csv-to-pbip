@@ -1,0 +1,78 @@
+{
+  "csv_to_pbip_version": "0.1.0",
+  "dataset_name": "nyc_311",
+  "project_name": "Nyc311",
+  "mode": "mock",
+  "include_sample_rows": true,
+  "stages": {
+    "profile": {
+      "attempts": 1,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "prompt_version": "deterministic",
+      "prompt_hashes": [],
+      "duration_ms": 756.48
+    },
+    "analysis": {
+      "attempts": 1,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "prompt_version": "v1",
+      "prompt_hashes": [
+        "b19c7972574d648b"
+      ],
+      "duration_ms": 12.76
+    },
+    "model": {
+      "attempts": 1,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "prompt_version": "v1",
+      "prompt_hashes": [
+        "4eba3fc2e230441b"
+      ],
+      "duration_ms": 13.63
+    },
+    "dax": {
+      "attempts": 1,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "prompt_version": "v1",
+      "prompt_hashes": [
+        "78dbebf79a04a072"
+      ],
+      "duration_ms": 3.56
+    },
+    "report": {
+      "attempts": 1,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "prompt_version": "v1",
+      "prompt_hashes": [
+        "c98a1003e547335a"
+      ],
+      "duration_ms": 5.5
+    }
+  },
+  "total_input_tokens": 0,
+  "total_output_tokens": 0,
+  "total_cost_usd": 0.0,
+  "total_duration_ms": 1380.64,
+  "validation": {
+    "passed": true,
+    "schema_valid": true,
+    "tmdl_valid": true,
+    "integrity_valid": true,
+    "dax_lint_valid": true,
+    "layout_valid": true,
+    "files_checked": 21,
+    "visual_fields_checked": 19,
+    "measures_checked": 15,
+    "errors": []
+  }
+}

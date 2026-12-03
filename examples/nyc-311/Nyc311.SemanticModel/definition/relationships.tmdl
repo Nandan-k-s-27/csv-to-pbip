@@ -1,0 +1,53 @@
+relationship rel_Fact_Nyc_311_created_date_Dim_Date
+	fromColumn: 'Fact Nyc 311'.'Created Date'
+	toColumn: 'Dim Date'.Date
+	crossFilteringBehavior: oneDirection
+
+relationship rel_Fact_Nyc_311_closed_date_Dim_Date
+	fromColumn: 'Fact Nyc 311'.'Closed Date'
+	toColumn: 'Dim Date'.Date
+	isActive: false
+	crossFilteringBehavior: oneDirection
+
+relationship rel_Fact_Nyc_311_due_date_Dim_Date
+	fromColumn: 'Fact Nyc 311'.'Due Date'
+	toColumn: 'Dim Date'.Date
+	isActive: false
+	crossFilteringBehavior: oneDirection
+
+relationship rel_Fact_Nyc_311_resolution_action_updated_date_Dim_Date
+	fromColumn: 'Fact Nyc 311'.'Resolution Action Updated Date'
+	toColumn: 'Dim Date'.Date
+	isActive: false
+	crossFilteringBehavior: oneDirection
+
+relationship rel_0_Fact_Nyc_311_Dim_Agency
+	fromColumn: 'Fact Nyc 311'.Agency
+	toColumn: 'Dim Agency'.Agency
+	crossFilteringBehavior: oneDirection
+
+relationship rel_1_Fact_Nyc_311_Dim_Agency_Name
+	fromColumn: 'Fact Nyc 311'.'Agency Name'
+	toColumn: 'Dim Agency Name'.'Agency Name'
+	crossFilteringBehavior: oneDirection
+
+relationship rel_2_Fact_Nyc_311_Dim_Complaint_Type
+	fromColumn: 'Fact Nyc 311'.'Complaint Type'
+	toColumn: 'Dim Complaint Type'.'Complaint Type'
+	crossFilteringBehavior: oneDirection
+
+relationship rel_3_Fact_Nyc_311_Dim_Descriptor
+	fromColumn: 'Fact Nyc 311'.Descriptor
+	toColumn: 'Dim Descriptor'.Descriptor
+	crossFilteringBehavior: oneDirection
+
+relationship rel_4_Fact_Nyc_311_Dim_Descriptor_2
+	fromColumn: 'Fact Nyc 311'.'Descriptor 2'
+	toColumn: 'Dim Descriptor 2'.'Descriptor 2'
+	crossFilteringBehavior: oneDirection
+
+relationship rel_5_Fact_Nyc_311_Dim_Location_Type
+	fromColumn: 'Fact Nyc 311'.'Location Type'
+	toColumn: 'Dim Location Type'.'Location Type'
+	crossFilteringBehavior: oneDirection
+
