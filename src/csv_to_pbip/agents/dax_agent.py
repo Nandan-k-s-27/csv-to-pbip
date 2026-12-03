@@ -1,0 +1,211 @@
+"""DAX Measure agent that selects parameterized DAX patterns into MeasureSetSpec."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from pydantic import BaseModel
+
+from csv_to_pbip.agents.base import AgentRunResult, BaseAgent
+from csv_to_pbip.agents.llm_client import LLMClient, MockClient
+from csv_to_pbip.specs.analysis import AnalysisSpec
+from csv_to_pbip.specs.measures import MeasureDefinitionSpec, MeasureSetSpec
+from csv_to_pbip.specs.model import ModelSpec
+
+
+def build_deterministic_measures_json(analysis: AnalysisSpec, model: ModelSpec) -> str:
+    """Deterministically select pattern-based DAX measures for offline/--mock mode."""
+    fact_table = next((t for t in model.tables if t.table_kind == "fact"), model.tables[0])
+    dim_tables = [t for t in model.tables if t.table_kind == "dimension"]
+    has_dim_date = any(t.name == "Dim Date" and t.is_date_table for t in model.tables)
+
+    measures: list[MeasureDefinitionSpec] = [
+        MeasureDefinitionSpec(
+            name="Total Records",
+            pattern="row_count",
+            table="_Measures",
+            base_table=fact_table.name,
+            format_string="#,0",
+            display_folder="Volume",
+            description=f"Total number of rows in {fact_table.name}.",
+        )
+    ]
+
+    # Base sum/avg for numeric measure columns
+    numeric_cols = [c for c in fact_table.columns if c.summarize_by == "sum"]
+    for col in numeric_cols[:4]:
+        measures.append(
+            MeasureDefinitionSpec(
+                name=f"Total {col.name}",
+                pattern="sum",
+                table="_Measures",
+                base_table=fact_table.name,
+                column=col.name,
+                format_string=col.format_string or "#,0.00",
+                display_folder="Base Metrics",
+                description=f"Sum of {col.name}.",
+            )
+        )
+        measures.append(
+            MeasureDefinitionSpec(
+                name=f"Avg {col.name}",
+                pattern="average",
+                table="_Measures",
+                base_table=fact_table.name,
+                column=col.name,
+                format_string=col.format_string or "#,0.00",
+                display_folder="Base Metrics",
+                description=f"Average of {col.name}.",
+            )
+        )
+
+    # Distinct count on primary key if present
+    pk_cols = [c for c in fact_table.columns if c.is_key]
+    if pk_cols:
+        measures.append(
+            MeasureDefinitionSpec(
+                name=f"Distinct {pk_cols[0].name}",
+                pattern="distinct_count",
+                table="_Measures",
+                base_table=fact_table.name,
+                column=pk_cols[0].name,
+                format_string="#,0",
+                display_folder="Volume",
+                description=f"Distinct count of {pk_cols[0].name}.",
+            )
+        )
+
+    # Time intelligence against primary measure
+    primary_measure = f"Total {numeric_cols[0].name}" if numeric_cols else "Total Records"
+    if has_dim_date:
+        measures.extend(
+            [
+                MeasureDefinitionSpec(
+                    name=f"{primary_measure} YTD",
+                    pattern="ytd",
+                    table="_Measures",
+                    numerator_measure=primary_measure,
+                    date_column="Date",
+                    format_string="#,0",
+                    display_folder="Time Intelligence",
+                    description=f"Year-to-date {primary_measure}.",
+                ),
+                MeasureDefinitionSpec(
+                    name=f"{primary_measure} MTD",
+                    pattern="mtd",
+                    table="_Measures",
+                    numerator_measure=primary_measure,
+                    date_column="Date",
+                    format_string="#,0",
+                    display_folder="Time Intelligence",
+                    description=f"Month-to-date {primary_measure}.",
+                ),
+                MeasureDefinitionSpec(
+                    name=f"{primary_measure} PY",
+                    pattern="prior_year",
+                    table="_Measures",
+                    numerator_measure=primary_measure,
+                    date_column="Date",
+                    format_string="#,0",
+                    display_folder="Time Intelligence",
+                    description=f"Prior year {primary_measure}.",
+                ),
+                MeasureDefinitionSpec(
+                    name=f"{primary_measure} YoY %",
+                    pattern="yoy_pct",
+                    table="_Measures",
+                    numerator_measure=primary_measure,
+                    date_column="Date",
+                    format_string="0.0%",
+                    display_folder="Time Intelligence",
+                    description=f"Year-over-year percentage change for {primary_measure}.",
+                ),
+            ]
+        )
+
+    # % of Total & Rank for first dimension
+    if dim_tables and dim_tables[0].columns:
+        d_table = dim_tables[0]
+        d_col = d_table.columns[0]
+        measures.append(
+            MeasureDefinitionSpec(
+                name=f"{primary_measure} % of Total",
+                pattern="pct_of_total",
+                table="_Measures",
+                numerator_measure=primary_measure,
+                category_table=d_table.name,
+                dimension_column=d_col.name,
+                format_string="0.0%",
+                display_folder="Share & Ranking",
+                description=f"Share of {primary_measure} across {d_table.name}[{d_col.name}].",
+            )
+        )
+
+    # Domain KPIs for service-request / ticket datasets (created + closed dates)
+    date_cols = [c for c in fact_table.columns if c.data_type == "dateTime"]
+    created_col = next((c for c in date_cols if "created" in c.name.lower() or "start" in c.name.lower() or "pickup" in c.name.lower()), None)
+    closed_col = next((c for c in date_cols if "closed" in c.name.lower() or "end" in c.name.lower() or "dropoff" in c.name.lower()), None)
+    if created_col and closed_col:
+        measures.extend(
+            [
+                MeasureDefinitionSpec(
+                    name="Avg Resolution Hours",
+                    pattern="avg_duration_hours",
+                    table="_Measures",
+                    base_table=fact_table.name,
+                    start_date_column=created_col.name,
+                    end_date_column=closed_col.name,
+                    format_string="#,0.0",
+                    display_folder="Service KPIs",
+                    description="Average elapsed hours between start and completion timestamps.",
+                ),
+                MeasureDefinitionSpec(
+                    name="% Closed Within 48h SLA",
+                    pattern="sla_pct",
+                    table="_Measures",
+                    base_table=fact_table.name,
+                    start_date_column=created_col.name,
+                    end_date_column=closed_col.name,
+                    sla_hours=48.0,
+                    format_string="0.0%",
+                    display_folder="Service KPIs",
+                    description="Percentage of closed records resolved within 48 hours.",
+                ),
+            ]
+        )
+
+    return MeasureSetSpec(measures=measures).model_dump_json(indent=2)
+
+
+class DaxAgent(BaseAgent[MeasureSetSpec]):
+    """Selects parameterized DAX patterns for ModelSpec."""
+
+    agent_name = "dax"
+    prompt_file = "dax_v1.md"
+    prompt_version = "v1"
+    response_model = MeasureSetSpec
+
+    def __init__(self, client: LLMClient, max_retries: int = 3) -> None:
+        super().__init__(client=client, max_retries=max_retries)
+        if isinstance(client, MockClient) and self.agent_name not in client.handlers:
+
+            def _mock_handler(_sys: str, user_prompt: str, _schema: type[BaseModel]) -> str:
+                a_part = user_prompt.split("ANALYSIS_JSON:\n", 1)[1].split("\n\nMODEL_JSON:\n", 1)[0]
+                m_part = user_prompt.split("\n\nMODEL_JSON:\n", 1)[1].split("\n\nPREVIOUS OUTPUT FAILED", 1)[0]
+                analysis = AnalysisSpec.model_validate_json(a_part.strip())
+                model = ModelSpec.model_validate_json(m_part.strip())
+                return build_deterministic_measures_json(analysis, model)
+
+            client.register_handler(self.agent_name, _mock_handler)
+
+    def run(self, analysis: AnalysisSpec, model: ModelSpec) -> AgentRunResult[MeasureSetSpec]:
+        """Generate a validated MeasureSetSpec."""
+        payload_a: dict[str, Any] = analysis.model_dump()
+        payload_m: dict[str, Any] = model.model_dump()
+        user_prompt = (
+            f"Select DAX patterns for this semantic model.\n\n"
+            f"ANALYSIS_JSON:\n{json.dumps(payload_a, indent=2)}\n\n"
+            f"MODEL_JSON:\n{json.dumps(payload_m, indent=2)}"
+        )
+        return self.run_with_prompt(user_prompt)
