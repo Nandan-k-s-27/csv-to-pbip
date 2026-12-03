@@ -1,0 +1,34 @@
+# Changelog
+
+All notable changes to `csv-to-pbip` are documented in this file.
+
+## [1.0.0] - 2026-12-04
+- Complete end-to-end documentation, ADRs (`ADR-001` through `ADR-004`), `KNOWN_GAPS.md`, and `examples/sample.csv`.
+
+## [0.9.0] - 2026-12-04
+- Added 5-dataset evaluation suite (`evals/run_evals.py`) with hand-labeled column roles and real benchmark results.
+- Added structured JSON LLM call logging and optional OpenTelemetry tracing hook (`CSV_TO_PBIP_OTEL_ENABLED`).
+
+## [0.8.0] - 2026-12-04
+- Added GitHub Actions CI (`ci.yml`), Windows PBIP validation (`validate-pbip-windows.yml`), release workflow (`release.yml`), PR template, `CONTRIBUTING.md`, and Fabric deployment `docs/runbook.md`.
+
+## [0.7.0] - 2026-12-04
+- Added unified validation gate (`json_schema`, `tmdl_check`, `integrity`, `dax_patterns_lint`, `layout_check`), orchestrator `pipeline.py`, Typer CLI (`generate`, `validate`, `profile`), and generated `examples/nyc-311` + `examples/nyc-tlc`.
+
+## [0.6.0] - 2026-12-04
+- Added `ReportAgent`, 12-column grid layout compiler, WCAG AA accessible theme, `pbir_writer.py`, and `pbip_writer.py`.
+
+## [0.5.0] - 2026-12-04
+- Added template-driven DAX pattern library (`dax_patterns/library.py`), `DaxAgent`, and static DAX linter.
+
+## [0.4.0] - 2026-12-04
+- Added `ModelAgent` (star schema + `Dim Date`), Power Query M generator (`SourcePath` parameter), Jinja2 TMDL compiler, and TMDL round-trip structural validator.
+
+## [0.3.0] - 2026-12-04
+- Added Pydantic specs (`AnalysisSpec`, `ModelSpec`, `MeasureSetSpec`, `ReportSpec`), `AnthropicClient` + `MockClient`, `BaseAgent` retry loop, and `AnalysisAgent` with deterministic sanity layer.
+
+## [0.2.0] - 2026-12-04
+- Added deterministic CSV/TSV/Parquet loaders, PII detection & masking, dataset profiler (`ProfileSpec`), data cleaner, and NYC 311 / NYC TLC fetch scripts.
+
+## [0.1.0] - 2026-12-04
+- Initialized repository, vendored pinned Microsoft PBIR/PBIP JSON schemas (`schemas/VERSIONS.md`), architecture doc, and reference PBIP fixture.

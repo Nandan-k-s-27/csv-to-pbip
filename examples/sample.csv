@@ -1,0 +1,7 @@
+order_id,order_date,region,category,units_sold,unit_price,revenue
+101,2026-01-01,North,Electronics,2,250.00,500.00
+102,2026-01-02,South,Furniture,1,420.00,420.00
+103,2026-01-03,East,Office Supplies,5,15.00,75.00
+104,2026-01-04,West,Electronics,3,180.00,540.00
+105,2026-01-05,North,Furniture,2,310.00,620.00
+106,2026-01-06,South,Electronics,4,125.00,500.00

@@ -1,6 +1,6 @@
 [project]
 name = "csv-to-pbip"
-version = "0.1.0"
+version = "1.0.0"
 description = "AI agent that compiles CSV/Parquet datasets into validated, Git-ready Power BI Projects (PBIP) with TMDL semantic models, DAX measures, and PBIR reports."
 readme = "README.md"
 license = { text = "MIT" }
