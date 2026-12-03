@@ -1,0 +1,67 @@
+"""Power Query M expression generators for portable Parquet/CSV partitions."""
+
+from __future__ import annotations
+
+from csv_to_pbip.specs.model import TableSpec
+
+
+def build_source_path_expression(default_path: str) -> str:
+    """Build the portable SourcePath M parameter expression."""
+    escaped = default_path.replace('"', '""')
+    return (
+        f'"{escaped}" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]'
+    )
+
+
+def build_table_m_partition(table: TableSpec, source_format: str = "parquet") -> str:
+    """Generate a Power Query M partition expression for a TableSpec."""
+    if table.table_kind == "date":
+        return (
+            "let\n"
+            '    StartDate = #date(2020, 1, 1),\n'
+            '    EndDate = #date(2030, 12, 31),\n'
+            '    DayCount = Duration.Days(EndDate - StartDate) + 1,\n'
+            '    DateList = List.Dates(StartDate, DayCount, #duration(1, 0, 0, 0)),\n'
+            '    ToTable = Table.FromList(DateList, Splitter.SplitByNothing(), {"Date"}),\n'
+            '    TypedDate = Table.TransformColumnTypes(ToTable, {{"Date", type date}}),\n'
+            '    AddYear = Table.AddColumn(TypedDate, "Year", each Date.Year([Date]), Int64.Type),\n'
+            '    AddQuarter = Table.AddColumn(AddYear, "Quarter", each "Q" & Number.ToText(Date.QuarterOfYear([Date])), type text),\n'
+            '    AddMonthNum = Table.AddColumn(AddQuarter, "MonthNumber", each Date.Month([Date]), Int64.Type),\n'
+            '    AddMonthName = Table.AddColumn(AddMonthNum, "MonthName", each Date.ToText([Date], "MMMM"), type text),\n'
+            '    AddYearMonth = Table.AddColumn(AddMonthName, "YearMonth", each Date.ToText([Date], "yyyy-MM"), type text)\n'
+            "in\n"
+            "    AddYearMonth"
+        )
+
+    if table.table_kind == "measures":
+        return 'let\n    Source = #table({"_Placeholder"}, {})\nin\n    Source'
+
+    loader = (
+        "Parquet.Document(File.Contents(SourcePath))"
+        if source_format == "parquet"
+        else 'Csv.Document(File.Contents(SourcePath), [Delimiter=",", Encoding=65001, QuoteStyle=QuoteStyle.None])'
+    )
+    cols_literal = ", ".join(f'"{c}"' for c in table.source_columns)
+    lines = [
+        "let",
+        f"    Source = {loader},",
+    ]
+    if source_format != "parquet":
+        lines.append("    PromotedHeaders = Table.PromoteHeaders(Source, [PromoteAllScalars=true]),")
+        prev = "PromotedHeaders"
+    else:
+        prev = "Source"
+
+    if table.source_columns:
+        lines.append(f"    SelectedColumns = Table.SelectColumns({prev}, {{{cols_literal}}}),")
+        prev = "SelectedColumns"
+
+    if table.table_kind == "dimension":
+        lines.append(f"    DistinctRows = Table.Distinct({prev})")
+        prev = "DistinctRows"
+    else:
+        lines[-1] = lines[-1].rstrip(",")
+
+    lines.append("in")
+    lines.append(f"    {prev}")
+    return "\n".join(lines)
