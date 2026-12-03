@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-type-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Ruff lint
+        run: uv run ruff check
+      - name: Mypy strict type check
+        run: uv run mypy src
+      - name: Pytest (unit, golden, integration, schema validation)
+        run: uv run pytest
+      - name: Validate committed example PBIPs
+        run: |
+          uv run csv-to-pbip validate examples/nyc-311
+          uv run csv-to-pbip validate examples/nyc-tlc

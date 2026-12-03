@@ -1,0 +1,40 @@
+name: Validate PBIP (Windows)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  windows-pbip-validation:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Validate example PBIPs with csv-to-pbip
+        run: |
+          uv run csv-to-pbip validate examples/nyc-311
+          uv run csv-to-pbip validate examples/nyc-tlc
+      - name: Install Tabular Editor 2 CLI (optional BPA / TMDL parse)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $url = "https://github.com/TabularEditor/TabularEditor/releases/latest/download/TabularEditor.Portable.zip"
+          Invoke-WebRequest -Uri $url -OutFile te2.zip
+          Expand-Archive te2.zip -DestinationPath te2
+          echo "$PWD\te2" >> $env:GITHUB_PATH
+      - name: Run Tabular Editor 2 TMDL & BPA check
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          if (Get-Command TabularEditor.exe -ErrorAction SilentlyContinue) {
+            TabularEditor.exe "examples\nyc-311\Nyc311.SemanticModel\definition" -B
+            TabularEditor.exe "examples\nyc-tlc\NycTlc.SemanticModel\definition" -B
+          } else {
+            Write-Host "TabularEditor.exe not available; skipping TE2 BPA check."
+          }
