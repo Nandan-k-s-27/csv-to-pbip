@@ -1,0 +1,29 @@
+# Secrets and environment
+.env
+.env.*
+!.env.example
+
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+dist/
+build/
+*.egg-info/
+
+# Raw data and binary artifacts
+data/raw/
+*.parquet
+*.abf
+**/.pbi/cache.abf
+**/.pbi/localSettings.json
+
+# Generated outputs
+output/
+evals/results/*.tmp
