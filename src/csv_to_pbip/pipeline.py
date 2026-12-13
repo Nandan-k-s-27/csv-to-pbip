@@ -22,7 +22,12 @@ from csv_to_pbip.agents import (
 )
 from csv_to_pbip.compilers import compile_pbir_report, compile_semantic_model, write_pbip_file
 from csv_to_pbip.dax_patterns import compile_measure_set
-from csv_to_pbip.ingest import load_dataset, profile_dataframe
+from csv_to_pbip.ingest import (
+    clean_dataframe,
+    load_dataset,
+    profile_dataframe,
+    write_cleaned_outputs,
+)
 from csv_to_pbip.specs.profile import ProfileSpec
 from csv_to_pbip.validators import ValidationReport, validate_pbip_project
 from csv_to_pbip.validators.dax_patterns_lint import lint_compiled_measures
@@ -83,12 +88,27 @@ def run_pipeline(
     client: LLMClient = llm_client or (MockClient() if mock else GeminiClient())
     mode = "mock" if isinstance(client, MockClient) else "gemini"
 
-    # 1. Deterministic ingestion & profiling
+    # 1. Deterministic ingestion, cleaning & profiling
     t0 = time.perf_counter()
     df, _meta = load_dataset(input_path, max_rows=max_rows)
-    effective_source = source_path_param or f"data/cleaned/{dataset_name}.parquet"
-    profile: ProfileSpec = profile_dataframe(
+    parquet_path = (out_dir / "data" / f"{dataset_name}.parquet").resolve()
+    effective_source = source_path_param or str(parquet_path)
+    raw_profile: ProfileSpec = profile_dataframe(
         df,
+        dataset_name=dataset_name,
+        source_path=effective_source,
+        include_sample_rows=include_sample_rows,
+    )
+    cleaned_df, cleaning_log = clean_dataframe(df, raw_profile)
+    if source_path_param is None:
+        write_cleaned_outputs(
+            cleaned_df,
+            cleaning_log,
+            parquet_path=parquet_path,
+            log_path=out_dir / "data" / "cleaning_log.json",
+        )
+    profile: ProfileSpec = profile_dataframe(
+        cleaned_df,
         dataset_name=dataset_name,
         source_path=effective_source,
         include_sample_rows=include_sample_rows,
