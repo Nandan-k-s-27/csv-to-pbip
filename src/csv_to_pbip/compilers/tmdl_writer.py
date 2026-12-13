@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import uuid
 from pathlib import Path
 
@@ -105,6 +106,8 @@ def compile_semantic_model(
     """Compile ModelSpec (and optional compiled DAX measures) into a SemanticModel folder."""
     defn_dir = semantic_model_dir / "definition"
     tables_dir = defn_dir / "tables"
+    if tables_dir.exists():
+        shutil.rmtree(tables_dir)
     tables_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
 
@@ -143,6 +146,8 @@ def compile_semantic_model(
             encoding="utf-8",
         )
         written.append(rel_path)
+    elif (defn_dir / "relationships.tmdl").exists():
+        (defn_dir / "relationships.tmdl").unlink()
 
     measures_by_table: dict[str, list[dict[str, str]]] = {}
     if compiled_measures:

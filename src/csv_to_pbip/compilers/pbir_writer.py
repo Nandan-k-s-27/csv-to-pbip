@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -101,6 +102,8 @@ def compile_pbir_report(
     """Compile ReportSpec into a PBIR Report directory."""
     defn_dir = report_dir / "definition"
     pages_dir = defn_dir / "pages"
+    if pages_dir.exists():
+        shutil.rmtree(pages_dir)
     resources_dir = report_dir / "StaticResources" / "SharedResources" / "BaseThemes"
     pages_dir.mkdir(parents=True, exist_ok=True)
     resources_dir.mkdir(parents=True, exist_ok=True)
