@@ -4,6 +4,16 @@ from __future__ import annotations
 
 from csv_to_pbip.specs.model import TableSpec
 
+_TMDL_TO_M_TYPE: dict[str, str] = {
+    "int64": "Int64.Type",
+    "double": "type number",
+    "decimal": "Currency.Type",
+    "string": "type text",
+    "boolean": "type logical",
+    "dateTime": "type datetime",
+    "date": "type date",
+}
+
 
 def build_source_path_expression(default_path: str) -> str:
     """Build the portable SourcePath M parameter expression."""
@@ -55,6 +65,24 @@ def build_table_m_partition(table: TableSpec, source_format: str = "parquet") ->
     if table.source_columns:
         lines.append(f"    SelectedColumns = Table.SelectColumns({prev}, {{{cols_literal}}}),")
         prev = "SelectedColumns"
+
+    if source_format != "parquet" and table.columns:
+        seen_src: set[str] = set()
+        type_pairs: list[str] = []
+        allowed_src = set(table.source_columns) if table.source_columns else None
+        for col in table.columns:
+            src = col.source_column
+            if allowed_src is not None and src not in allowed_src:
+                continue
+            if src in seen_src:
+                continue
+            seen_src.add(src)
+            m_type = _TMDL_TO_M_TYPE.get(col.data_type, "type text")
+            type_pairs.append(f'{{"{src}", {m_type}}}')
+        if type_pairs:
+            pairs_str = ", ".join(type_pairs)
+            lines.append(f"    TypedColumns = Table.TransformColumnTypes({prev}, {{{pairs_str}}}),")
+            prev = "TypedColumns"
 
     if table.table_kind == "dimension":
         lines.append(f"    DistinctRows = Table.Distinct({prev})")
