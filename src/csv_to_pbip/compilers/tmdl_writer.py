@@ -30,7 +30,7 @@ def _stable_guid(seed: str) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_DNS, f"csv-to-pbip:{seed}"))
 
 
-DATABASE_TMDL_TMPL = """database {{ model_name }}
+DATABASE_TMDL_TMPL = """database {{ quote_name(model_name) }}
 \tcompatibilityLevel: 1567
 """
 
@@ -45,7 +45,7 @@ EXPRESSIONS_TMDL_TMPL = """expression SourcePath = {{ source_path_expr }}
 \tlineageTag: {{ stable_guid("expr:SourcePath") }}
 """
 
-RELATIONSHIPS_TMDL_TMPL = """{% for rel in relationships %}relationship {{ rel.name }}
+RELATIONSHIPS_TMDL_TMPL = """{% for rel in relationships %}relationship {{ quote_name(rel.name) }}
 \tfromColumn: {{ quote_name(rel.from_table) }}.{{ quote_name(rel.from_column) }}
 \ttoColumn: {{ quote_name(rel.to_table) }}.{{ quote_name(rel.to_column) }}
 {% if not rel.is_active %}\tisActive: false
