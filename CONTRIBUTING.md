@@ -13,7 +13,7 @@ uv run mypy src
 ## Non-Negotiable Architecture Rules
 1. LLMs never write PBIR or TMDL directly (`LLM -> Pydantic Spec -> Deterministic Compiler -> Validator`).
 2. Never commit secrets, `.env`, or raw datasets (`data/raw/`, `*.parquet`).
-3. All tests and CI must pass offline without `ANTHROPIC_API_KEY` via `--mock`.
+3. All tests and CI must pass offline without `GEMINI_API_KEY` via `--mock`.
 4. Use Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `chore:`, `ci:`).
 
 ## Recommended Branch Protection (`main`)

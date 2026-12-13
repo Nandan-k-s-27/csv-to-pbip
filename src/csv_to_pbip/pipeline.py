@@ -13,8 +13,8 @@ from pydantic import BaseModel, Field
 from csv_to_pbip import __version__
 from csv_to_pbip.agents import (
     AnalysisAgent,
-    AnthropicClient,
     DaxAgent,
+    GeminiClient,
     LLMClient,
     MockClient,
     ModelAgent,
@@ -80,8 +80,8 @@ def run_pipeline(
     t_start = time.perf_counter()
     dataset_name = input_path.stem
     proj_name = project_name or _sanitize_project_name(dataset_name)
-    client: LLMClient = llm_client or (MockClient() if mock else AnthropicClient())
-    mode = "mock" if isinstance(client, MockClient) else "anthropic"
+    client: LLMClient = llm_client or (MockClient() if mock else GeminiClient())
+    mode = "mock" if isinstance(client, MockClient) else "gemini"
 
     # 1. Deterministic ingestion & profiling
     t0 = time.perf_counter()
@@ -135,29 +135,38 @@ def run_pipeline(
         duration_ms=round((time.perf_counter() - t0) * 1000, 2),
     )
 
-    # 4. DAX Measure Agent (with lint retry loop up to 3 retries)
+    # 4. DAX Measure Agent (with compile + lint retry loop up to 3 retries)
     t0 = time.perf_counter()
     dax_agent = DaxAgent(client)
     dax_res = dax_agent.run(analysis, model_spec)
-    compiled_measures = compile_measure_set(dax_res.spec, allow_custom_dax=allow_custom_dax)
-    dax_lint = lint_compiled_measures(compiled_measures, model_spec, allow_custom_dax=allow_custom_dax)
     dax_attempts = dax_res.attempts
-    for _retry in range(3):
-        if dax_lint.passed:
+    compiled_measures: list[tuple[Any, str]] = []
+    dax_errors: list[str] = []
+
+    for _retry in range(4):
+        try:
+            compiled_measures = compile_measure_set(dax_res.spec, allow_custom_dax=allow_custom_dax)
+            dax_lint = lint_compiled_measures(
+                compiled_measures, model_spec, allow_custom_dax=allow_custom_dax
+            )
+            if dax_lint.passed:
+                dax_errors = []
+                break
+            dax_errors = dax_lint.errors
+        except ValueError as exc:
+            dax_errors = [str(exc)]
+
+        if _retry == 3:
             break
-        err_feedback = "\n".join(dax_lint.errors)
+        err_feedback = "\n".join(dax_errors)
         dax_res = dax_agent.run_with_prompt(
-            f"Fix DAX lint errors:\n{err_feedback}\n\n"
+            f"Fix DAX errors:\n{err_feedback}\n\n"
             f"ANALYSIS_JSON:\n{analysis.model_dump_json()}\n\n"
             f"MODEL_JSON:\n{model_spec.model_dump_json()}"
         )
-        compiled_measures = compile_measure_set(dax_res.spec, allow_custom_dax=allow_custom_dax)
-        dax_lint = lint_compiled_measures(
-            compiled_measures, model_spec, allow_custom_dax=allow_custom_dax
-        )
         dax_attempts += dax_res.attempts
-    if not dax_lint.passed:
-        raise ValueError(f"DAX linting failed after retries: {dax_lint.errors}")
+    if dax_errors:
+        raise ValueError(f"DAX compilation/linting failed after retries: {dax_errors}")
 
     stages["dax"] = StageTelemetry(
         attempts=dax_attempts,

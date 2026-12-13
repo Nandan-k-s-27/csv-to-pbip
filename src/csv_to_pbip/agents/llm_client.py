@@ -1,20 +1,22 @@
-"""LLM client interface with AnthropicClient (real) and MockClient (offline/CI)."""
+"""LLM client interface with GeminiClient (real) and MockClient (offline/CI)."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Protocol, cast
+from typing import Any, Protocol
 
-import anthropic
+import httpx
 from pydantic import BaseModel
 
-# Approximate pricing per 1M tokens (USD) for cost logging
-DEFAULT_INPUT_COST_PER_M = 3.0
-DEFAULT_OUTPUT_COST_PER_M = 15.0
+# Approximate pricing per 1M tokens (USD) for cost logging (paid tier; free tier is $0)
+DEFAULT_INPUT_COST_PER_M = 0.15
+DEFAULT_OUTPUT_COST_PER_M = 0.60
+GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
 
 def compute_prompt_hash(system_prompt: str, user_prompt: str) -> str:
@@ -47,23 +49,31 @@ class LLMClient(Protocol):
     ) -> LLMResponse: ...
 
 
-class AnthropicClient:
-    """Real Anthropic SDK client using tool use for structured JSON output at temperature=0."""
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+TRANSIENT_HTTP_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+
+
+class GeminiClient:
+    """Real Google Gemini REST API client using structured JSON output at temperature=0."""
 
     def __init__(
         self,
-        model: str = "claude-sonnet-4-20250514",
+        model: str | None = None,
         api_key: str | None = None,
         max_tokens: int = 4096,
+        timeout: float = 60.0,
+        max_http_retries: int = 3,
     ) -> None:
-        resolved_key = api_key or os.environ.get("ANTHROPIC_API_KEY", "")
+        resolved_key = api_key or os.environ.get("GEMINI_API_KEY", "")
         if not resolved_key:
             raise ValueError(
-                "ANTHROPIC_API_KEY is not set. Export it in your environment or pass --mock."
+                "GEMINI_API_KEY is not set. Export it in your environment or pass --mock."
             )
-        self._client = anthropic.Anthropic(api_key=resolved_key)
-        self.model = model
+        self._api_key = resolved_key
+        self.model = model or os.environ.get("GEMINI_MODEL", "") or DEFAULT_GEMINI_MODEL
         self.max_tokens = max_tokens
+        self.timeout = timeout
+        self.max_http_retries = max_http_retries
 
     def complete(
         self,
@@ -73,38 +83,60 @@ class AnthropicClient:
         agent_name: str = "agent",
     ) -> LLMResponse:
         prompt_hash = compute_prompt_hash(system_prompt, user_prompt)
-        tool_name = f"emit_{schema.__name__}"
-        tool_def: dict[str, Any] = {
-            "name": tool_name,
-            "description": f"Emit a valid {schema.__name__} JSON object.",
-            "input_schema": schema.model_json_schema(),
+        url = f"{GEMINI_API_BASE}/{self.model}:generateContent"
+        payload: dict[str, Any] = {
+            "systemInstruction": {"parts": [{"text": system_prompt}]},
+            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+            "generationConfig": {
+                "temperature": 0.0,
+                "maxOutputTokens": self.max_tokens,
+                "responseMimeType": "application/json",
+                "responseJsonSchema": schema.model_json_schema(),
+            },
         }
-        messages_api = cast(Any, self._client.messages)
-        msg = messages_api.create(
-            model=self.model,
-            max_tokens=self.max_tokens,
-            temperature=0.0,
-            system=system_prompt,
-            messages=[{"role": "user", "content": user_prompt}],
-            tools=[tool_def],
-            tool_choice={"type": "tool", "name": tool_name},
-        )
-        tool_input: dict[str, Any] = {}
-        for block in msg.content:
-            if getattr(block, "type", None) == "tool_use":
-                raw_input = getattr(block, "input", {})
-                if isinstance(raw_input, dict):
-                    tool_input = raw_input
-                break
+        response: httpx.Response | None = None
+        for attempt in range(self.max_http_retries + 1):
+            response = httpx.post(
+                url,
+                headers={
+                    "Content-Type": "application/json",
+                    "x-goog-api-key": self._api_key,
+                },
+                json=payload,
+                timeout=self.timeout,
+            )
+            if (
+                response.status_code in TRANSIENT_HTTP_STATUS_CODES
+                and attempt < self.max_http_retries
+            ):
+                time.sleep(float(2**attempt))
+                continue
+            response.raise_for_status()
+            break
 
-        in_tok = int(getattr(msg.usage, "input_tokens", 0))
-        out_tok = int(getattr(msg.usage, "output_tokens", 0))
+        assert response is not None
+        data: dict[str, Any] = response.json()
+
+        raw_text = ""
+        candidates = data.get("candidates", [])
+        if isinstance(candidates, list) and candidates:
+            content = candidates[0].get("content", {})
+            parts = content.get("parts", []) if isinstance(content, dict) else []
+            if isinstance(parts, list) and parts:
+                raw_text = str(parts[0].get("text", ""))
+
+        # Validate/normalize JSON payload so downstream consumers always receive valid JSON text
+        parsed = json.loads(raw_text) if raw_text else {}
+
+        usage = data.get("usageMetadata", {})
+        in_tok = int(usage.get("promptTokenCount", 0)) if isinstance(usage, dict) else 0
+        out_tok = int(usage.get("candidatesTokenCount", 0)) if isinstance(usage, dict) else 0
         cost = round(
             (in_tok * DEFAULT_INPUT_COST_PER_M + out_tok * DEFAULT_OUTPUT_COST_PER_M) / 1_000_000,
             6,
         )
         return LLMResponse(
-            content=json.dumps(tool_input),
+            content=json.dumps(parsed),
             input_tokens=in_tok,
             output_tokens=out_tok,
             cost_usd=cost,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Annotated
 
@@ -17,6 +18,28 @@ app = typer.Typer(
     help="Compile CSV/Parquet datasets into validated Power BI Projects (PBIP).",
     no_args_is_help=True,
 )
+
+
+def _load_dotenv(env_path: Path | None = None) -> None:
+    """Load key=value pairs from .env into os.environ without overwriting existing vars."""
+    path = env_path or (Path.cwd() / ".env")
+    if not path.is_file():
+        return
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        value = value.strip().strip("\"'")
+        if key and value:
+            os.environ.setdefault(key, value)
+
+
+@app.callback()
+def _cli_init() -> None:
+    """Initialize CLI environment from .env if present."""
+    _load_dotenv()
 
 
 @app.command()

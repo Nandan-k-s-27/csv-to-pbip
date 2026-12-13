@@ -61,7 +61,7 @@ def run_evals(mock: bool = True) -> dict[str, Any]:
 
     n = len(rows) or 1
     summary = {
-        "mode": "mock" if mock else "anthropic",
+        "mode": "mock" if mock else "gemini",
         "datasets_evaluated": len(rows),
         "schema_validity_rate_pct": round(sum(1 for r in rows if r["schema_valid"]) / n * 100, 1),
         "tmdl_parse_rate_pct": round(sum(1 for r in rows if r["tmdl_valid"]) / n * 100, 1),
@@ -94,7 +94,7 @@ def run_evals(mock: bool = True) -> dict[str, Any]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run csv-to-pbip eval suite.")
-    parser.add_argument("--real", action="store_true", help="Use real Anthropic API instead of mock.")
+    parser.add_argument("--real", action="store_true", help="Use real Gemini API instead of mock.")
     args = parser.parse_args()
     res = run_evals(mock=not args.real)
     print(json.dumps(res, indent=2))

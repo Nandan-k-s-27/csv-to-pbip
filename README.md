@@ -23,10 +23,10 @@ uv sync
 uv run csv-to-pbip generate examples/sample.csv --out output/sample --mock
 ```
 
-To use the Anthropic API instead of offline `--mock` mode:
+To use the Gemini API (free tier available via Google AI Studio) instead of offline `--mock` mode:
 
 ```bash
-export ANTHROPIC_API_KEY="sk-ant-..."   # PowerShell: $env:ANTHROPIC_API_KEY="sk-ant-..."
+export GEMINI_API_KEY="AIza..."   # PowerShell: $env:GEMINI_API_KEY="AIza..."
 uv run csv-to-pbip generate examples/sample.csv --out output/sample
 ```
 
@@ -78,7 +78,7 @@ See [data/SOURCES.md](data/SOURCES.md) for full provenance, retrieval dates, and
 
 ## Roadmap
 
-- Live Anthropic eval comparison vs. `--mock` baseline.
+- Live Gemini eval comparison vs. `--mock` baseline.
 - Expanded Tabular Editor 2 BPA rule coverage in Windows CI.
 - Multi-table / multi-CSV join discovery.
 

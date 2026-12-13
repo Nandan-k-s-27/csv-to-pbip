@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 PatternName = Literal[
     "sum",
@@ -28,6 +28,28 @@ PatternName = Literal[
 ]
 
 
+PATTERN_REQUIRED_FIELDS: dict[PatternName, tuple[str, ...]] = {
+    "sum": ("base_table", "column"),
+    "average": ("base_table", "column"),
+    "min": ("base_table", "column"),
+    "max": ("base_table", "column"),
+    "row_count": ("base_table",),
+    "distinct_count": ("base_table", "column"),
+    "mtd": ("numerator_measure",),
+    "qtd": ("numerator_measure",),
+    "ytd": ("numerator_measure",),
+    "prior_year": ("numerator_measure",),
+    "yoy_pct": ("numerator_measure",),
+    "rolling_12m": ("numerator_measure",),
+    "ratio": ("numerator_measure", "denominator_measure"),
+    "pct_of_total": ("numerator_measure", "category_table", "dimension_column"),
+    "rank_top_n": ("numerator_measure", "category_table", "dimension_column"),
+    "avg_duration_hours": ("base_table", "start_date_column", "end_date_column"),
+    "sla_pct": ("base_table", "start_date_column", "end_date_column"),
+    "custom_dax": ("custom_expression",),
+}
+
+
 class MeasureDefinitionSpec(BaseModel):
     """Specification for a single DAX measure compiled from a tested pattern."""
 
@@ -48,6 +70,16 @@ class MeasureDefinitionSpec(BaseModel):
     format_string: str = "#,0"
     display_folder: str = "General"
     description: str = ""
+
+    @model_validator(mode="after")
+    def _validate_pattern_fields(self) -> MeasureDefinitionSpec:
+        required = PATTERN_REQUIRED_FIELDS.get(self.pattern, ())
+        missing = [field for field in required if not getattr(self, field)]
+        if missing:
+            raise ValueError(
+                f"Measure '{self.name}' with pattern '{self.pattern}' requires: {', '.join(missing)}."
+            )
+        return self
 
 
 class MeasureSetSpec(BaseModel):

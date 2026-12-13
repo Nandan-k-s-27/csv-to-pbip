@@ -25,7 +25,7 @@ All notable changes to `csv-to-pbip` are documented in this file.
 - Added `ModelAgent` (star schema + `Dim Date`), Power Query M generator (`SourcePath` parameter), Jinja2 TMDL compiler, and TMDL round-trip structural validator.
 
 ## [0.3.0] - 2026-12-04
-- Added Pydantic specs (`AnalysisSpec`, `ModelSpec`, `MeasureSetSpec`, `ReportSpec`), `AnthropicClient` + `MockClient`, `BaseAgent` retry loop, and `AnalysisAgent` with deterministic sanity layer.
+- Added Pydantic specs (`AnalysisSpec`, `ModelSpec`, `MeasureSetSpec`, `ReportSpec`), `GeminiClient` + `MockClient`, `BaseAgent` retry loop, and `AnalysisAgent` with deterministic sanity layer.
 
 ## [0.2.0] - 2026-12-04
 - Added deterministic CSV/TSV/Parquet loaders, PII detection & masking, dataset profiler (`ProfileSpec`), data cleaner, and NYC 311 / NYC TLC fetch scripts.

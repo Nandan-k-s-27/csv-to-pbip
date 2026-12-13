@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -12,7 +11,7 @@ from pydantic import BaseModel
 
 from csv_to_pbip.agents.analysis_agent import AnalysisAgent, apply_sanity_layer
 from csv_to_pbip.agents.base import BaseAgent
-from csv_to_pbip.agents.llm_client import AnthropicClient, LLMResponse, MockClient
+from csv_to_pbip.agents.llm_client import GeminiClient, LLMResponse, MockClient
 from csv_to_pbip.specs.analysis import AnalysisSpec, ColumnAnalysis
 from csv_to_pbip.specs.profile import ColumnProfile, ProfileSpec
 
@@ -182,29 +181,49 @@ def test_analysis_agent_mock_mode() -> None:
     assert res.attempts == 1
 
 
-def test_anthropic_client_requires_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
-        AnthropicClient()
+def test_gemini_client_requires_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    with pytest.raises(ValueError, match="GEMINI_API_KEY"):
+        GeminiClient()
 
 
-def test_anthropic_client_tool_use_mocked(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-dummy")
-    fake_msg = SimpleNamespace(
-        content=[SimpleNamespace(type="tool_use", input={"value": 7})],
-        usage=SimpleNamespace(input_tokens=100, output_tokens=20),
-    )
-    with patch("csv_to_pbip.agents.llm_client.anthropic.Anthropic") as mock_cls:
-        mock_instance = MagicMock()
-        mock_instance.messages.create.return_value = fake_msg
-        mock_cls.return_value = mock_instance
+def test_gemini_client_structured_output_mocked(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "AIza-test-dummy")
+    fake_payload = {
+        "candidates": [{"content": {"parts": [{"text": '{"value": 7}'}]}}],
+        "usageMetadata": {"promptTokenCount": 100, "candidatesTokenCount": 20},
+    }
+    with patch("csv_to_pbip.agents.llm_client.httpx.post") as mock_post:
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = fake_payload
+        mock_post.return_value = mock_response
 
-        client = AnthropicClient()
+        client = GeminiClient()
         resp: LLMResponse = client.complete("sys", "usr", _DummySpec)
         assert json.loads(resp.content) == {"value": 7}
         assert resp.input_tokens == 100
         assert resp.output_tokens == 20
         assert resp.cost_usd > 0
+        mock_response.raise_for_status.assert_called_once()
+
+
+def test_gemini_client_retries_transient_503(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "AIza-test-dummy")
+    retry_resp = MagicMock(status_code=503)
+    ok_resp = MagicMock(status_code=200)
+    ok_resp.json.return_value = {
+        "candidates": [{"content": {"parts": [{"text": '{"value": 42}'}]}}],
+        "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 5},
+    }
+    with (
+        patch("csv_to_pbip.agents.llm_client.httpx.post", side_effect=[retry_resp, ok_resp]),
+        patch("csv_to_pbip.agents.llm_client.time.sleep") as mock_sleep,
+    ):
+        client = GeminiClient()
+        resp = client.complete("sys", "usr", _DummySpec)
+        assert json.loads(resp.content) == {"value": 42}
+        mock_sleep.assert_called_once_with(1.0)
 
 
 def test_mock_client_fixture_lookup(tmp_path: Path) -> None:
@@ -216,3 +235,26 @@ def test_mock_client_fixture_lookup(tmp_path: Path) -> None:
     resp = client.complete("sys", "usr", _DummySpec)
     assert resp.cached is True
     assert json.loads(resp.content) == {"value": 99}
+
+
+def test_measure_definition_validates_pattern_required_fields() -> None:
+    from pydantic import ValidationError
+
+    from csv_to_pbip.specs.measures import MeasureDefinitionSpec
+
+    with pytest.raises(ValidationError, match="category_table"):
+        MeasureDefinitionSpec(
+            name="Share of Total",
+            pattern="pct_of_total",
+            numerator_measure="Total Revenue",
+            dimension_column="Category",
+        )
+
+    valid = MeasureDefinitionSpec(
+        name="Share of Total",
+        pattern="pct_of_total",
+        numerator_measure="Total Revenue",
+        category_table="Dim Category",
+        dimension_column="Category",
+    )
+    assert valid.category_table == "Dim Category"

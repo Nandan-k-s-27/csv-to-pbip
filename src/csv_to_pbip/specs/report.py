@@ -19,12 +19,12 @@ VisualType = Literal[
 
 
 class GridPosition(BaseModel):
-    """12-column grid placement for a visual."""
+    """12-column, 8-row grid placement for a visual."""
 
     col: int = Field(ge=0, le=11)
-    row: int = Field(ge=0)
+    row: int = Field(ge=0, le=7)
     col_span: int = Field(ge=1, le=12)
-    row_span: int = Field(ge=1, le=12)
+    row_span: int = Field(ge=1, le=8)
 
 
 class FieldBinding(BaseModel):
