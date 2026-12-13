@@ -26,7 +26,6 @@ from csv_to_pbip.ingest import (
     clean_dataframe,
     load_dataset,
     profile_dataframe,
-    write_cleaned_outputs,
 )
 from csv_to_pbip.specs.profile import ProfileSpec
 from csv_to_pbip.validators import ValidationReport, validate_pbip_project
@@ -91,8 +90,9 @@ def run_pipeline(
     # 1. Deterministic ingestion, cleaning & profiling
     t0 = time.perf_counter()
     df, _meta = load_dataset(input_path, max_rows=max_rows)
-    parquet_path = (out_dir / "data" / f"{dataset_name}.parquet").resolve()
-    effective_source = source_path_param or str(parquet_path)
+    csv_path = (out_dir / "data" / f"{dataset_name}.csv").resolve()
+    effective_source = source_path_param or str(csv_path)
+    source_format = "csv" if effective_source.lower().endswith(".csv") else "parquet"
     raw_profile: ProfileSpec = profile_dataframe(
         df,
         dataset_name=dataset_name,
@@ -101,11 +101,10 @@ def run_pipeline(
     )
     cleaned_df, cleaning_log = clean_dataframe(df, raw_profile)
     if source_path_param is None:
-        write_cleaned_outputs(
-            cleaned_df,
-            cleaning_log,
-            parquet_path=parquet_path,
-            log_path=out_dir / "data" / "cleaning_log.json",
+        csv_path.parent.mkdir(parents=True, exist_ok=True)
+        cleaned_df.write_csv(csv_path)
+        (out_dir / "data" / "cleaning_log.json").write_text(
+            json.dumps(cleaning_log, indent=2), encoding="utf-8"
         )
     profile: ProfileSpec = profile_dataframe(
         cleaned_df,
@@ -241,7 +240,7 @@ def run_pipeline(
         model_spec,
         out_dir / sm_folder,
         compiled_measures=compiled_measures,
-        source_format="parquet",
+        source_format=source_format,
     )
     compile_pbir_report(rep_res.spec, out_dir / rep_folder, sm_folder)
     write_pbip_file(out_dir, proj_name, rep_folder)

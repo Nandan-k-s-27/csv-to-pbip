@@ -39,7 +39,7 @@ def build_table_m_partition(table: TableSpec, source_format: str = "parquet") ->
     loader = (
         "Parquet.Document(File.Contents(SourcePath))"
         if source_format == "parquet"
-        else 'Csv.Document(File.Contents(SourcePath), [Delimiter=",", Encoding=65001, QuoteStyle=QuoteStyle.None])'
+        else 'Csv.Document(File.Contents(SourcePath), [Delimiter=",", Encoding=65001, QuoteStyle=QuoteStyle.Csv])'
     )
     cols_literal = ", ".join(f'"{c}"' for c in table.source_columns)
     lines = [
