@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import time
 from collections.abc import Callable
@@ -60,7 +59,7 @@ class GeminiClient:
         self,
         model: str | None = None,
         api_key: str | None = None,
-        max_tokens: int = 4096,
+        max_tokens: int = 16384,
         timeout: float = 120.0,
         max_http_retries: int = 3,
     ) -> None:
@@ -131,9 +130,6 @@ class GeminiClient:
             if isinstance(parts, list) and parts:
                 raw_text = str(parts[0].get("text", ""))
 
-        # Validate/normalize JSON payload so downstream consumers always receive valid JSON text
-        parsed = json.loads(raw_text) if raw_text else {}
-
         usage = data.get("usageMetadata", {})
         in_tok = int(usage.get("promptTokenCount", 0)) if isinstance(usage, dict) else 0
         out_tok = int(usage.get("candidatesTokenCount", 0)) if isinstance(usage, dict) else 0
@@ -142,7 +138,7 @@ class GeminiClient:
             6,
         )
         return LLMResponse(
-            content=json.dumps(parsed),
+            content=raw_text or "{}",
             input_tokens=in_tok,
             output_tokens=out_tok,
             cost_usd=cost,
