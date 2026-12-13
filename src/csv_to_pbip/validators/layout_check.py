@@ -5,6 +5,8 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 from csv_to_pbip.compilers.layout import PAGE_HEIGHT, PAGE_WIDTH, grid_to_pixels
+from csv_to_pbip.specs.measures import MeasureSetSpec
+from csv_to_pbip.specs.model import ModelSpec
 from csv_to_pbip.specs.report import ReportSpec
 
 
@@ -41,5 +43,42 @@ def validate_report_layout(report: ReportSpec, max_visuals_per_page: int = 8) ->
                         f"Page '{page.id}' visuals '{vis.id}' and '{other_id}' overlap."
                     )
             boxes.append((vis.id, b.x, b.y, b.width, b.height))
+
+    return LayoutCheckResult(passed=len(errors) == 0, errors=errors)
+
+
+def validate_report_bindings(
+    report: ReportSpec,
+    model: ModelSpec,
+    measure_set: MeasureSetSpec,
+) -> LayoutCheckResult:
+    """Validate that every visual FieldBinding references an existing column or measure."""
+    valid_columns: dict[str, set[str]] = {
+        table.name: {col.name for col in table.columns} for table in model.tables
+    }
+    valid_measures: dict[str, set[str]] = {}
+    for measure in measure_set.measures:
+        valid_measures.setdefault(measure.table, set()).add(measure.name)
+
+    errors: list[str] = []
+    for page in report.pages:
+        for vis in page.visuals:
+            for binding in vis.bindings:
+                if binding.is_measure:
+                    table_measures = valid_measures.get(binding.entity, set())
+                    if binding.property not in table_measures:
+                        errors.append(
+                            f"Page '{page.id}' visual '{vis.id}' references missing measure "
+                            f"'{binding.entity}[{binding.property}]'. "
+                            f"Valid measures in '{binding.entity}': {sorted(table_measures)}"
+                        )
+                else:
+                    table_cols = valid_columns.get(binding.entity, set())
+                    if binding.property not in table_cols:
+                        errors.append(
+                            f"Page '{page.id}' visual '{vis.id}' references missing column "
+                            f"'{binding.entity}[{binding.property}]'. "
+                            f"Valid columns in '{binding.entity}': {sorted(table_cols)}"
+                        )
 
     return LayoutCheckResult(passed=len(errors) == 0, errors=errors)

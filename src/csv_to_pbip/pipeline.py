@@ -26,7 +26,7 @@ from csv_to_pbip.ingest import load_dataset, profile_dataframe
 from csv_to_pbip.specs.profile import ProfileSpec
 from csv_to_pbip.validators import ValidationReport, validate_pbip_project
 from csv_to_pbip.validators.dax_patterns_lint import lint_compiled_measures
-from csv_to_pbip.validators.layout_check import validate_report_layout
+from csv_to_pbip.validators.layout_check import validate_report_bindings, validate_report_layout
 
 logger = logging.getLogger(__name__)
 
@@ -178,26 +178,30 @@ def run_pipeline(
         duration_ms=round((time.perf_counter() - t0) * 1000, 2),
     )
 
-    # 5. Report Agent (with layout retry loop up to 3 retries)
+    # 5. Report Agent (with layout + binding retry loop up to 3 retries)
     t0 = time.perf_counter()
     report_agent = ReportAgent(client)
     rep_res = report_agent.run(analysis, model_spec, dax_res.spec)
     layout_res = validate_report_layout(rep_res.spec)
+    binding_res = validate_report_bindings(rep_res.spec, model_spec, dax_res.spec)
+    rep_errors = [*layout_res.errors, *binding_res.errors]
     rep_attempts = rep_res.attempts
     for _retry in range(3):
-        if layout_res.passed:
+        if not rep_errors:
             break
-        err_feedback = "\n".join(layout_res.errors)
+        err_feedback = "\n".join(rep_errors)
         rep_res = report_agent.run_with_prompt(
-            f"Fix layout errors:\n{err_feedback}\n\n"
+            f"Fix report layout and field binding errors:\n{err_feedback}\n\n"
             f"ANALYSIS_JSON:\n{analysis.model_dump_json()}\n\n"
             f"MODEL_JSON:\n{model_spec.model_dump_json()}\n\n"
             f"MEASURES_JSON:\n{dax_res.spec.model_dump_json()}"
         )
         layout_res = validate_report_layout(rep_res.spec)
+        binding_res = validate_report_bindings(rep_res.spec, model_spec, dax_res.spec)
+        rep_errors = [*layout_res.errors, *binding_res.errors]
         rep_attempts += rep_res.attempts
-    if not layout_res.passed:
-        raise ValueError(f"Report layout failed after retries: {layout_res.errors}")
+    if rep_errors:
+        raise ValueError(f"Report validation failed after retries: {rep_errors}")
 
     stages["report"] = StageTelemetry(
         attempts=rep_attempts,

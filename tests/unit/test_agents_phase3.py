@@ -258,3 +258,73 @@ def test_measure_definition_validates_pattern_required_fields() -> None:
         dimension_column="Category",
     )
     assert valid.category_table == "Dim Category"
+
+
+def test_validate_report_bindings_catches_missing_measure_and_column() -> None:
+    from csv_to_pbip.specs.measures import MeasureDefinitionSpec, MeasureSetSpec
+    from csv_to_pbip.specs.model import ColumnSpec, ModelSpec, TableSpec
+    from csv_to_pbip.specs.report import (
+        FieldBinding,
+        GridPosition,
+        PageSpec,
+        ReportSpec,
+        VisualSpec,
+    )
+    from csv_to_pbip.validators.layout_check import validate_report_bindings
+
+    model = ModelSpec(
+        model_name="Test",
+        source_path_default="data/test.parquet",
+        tables=[
+            TableSpec(
+                name="Fact Sales",
+                table_kind="fact",
+                columns=[ColumnSpec(name="Revenue", source_column="revenue", data_type="double")],
+            )
+        ],
+    )
+    measures = MeasureSetSpec(
+        measures=[
+            MeasureDefinitionSpec(
+                name="Row Count",
+                pattern="row_count",
+                base_table="Fact Sales",
+            )
+        ]
+    )
+    bad_report = ReportSpec(
+        report_name="Test",
+        pages=[
+            PageSpec(
+                id="Overview",
+                display_name="Overview",
+                visuals=[
+                    VisualSpec(
+                        id="card_1",
+                        title="Total",
+                        visual_type="card",
+                        grid=GridPosition(col=0, row=0, col_span=4, row_span=2),
+                        bindings=[
+                            FieldBinding(
+                                role="Values",
+                                entity="_Measures",
+                                property="Missing Measure",
+                                is_measure=True,
+                            ),
+                            FieldBinding(
+                                role="Category",
+                                entity="Fact Sales",
+                                property="Missing Col",
+                                is_measure=False,
+                            ),
+                        ],
+                    )
+                ],
+            )
+        ],
+    )
+    res = validate_report_bindings(bad_report, model, measures)
+    assert res.passed is False
+    assert len(res.errors) == 2
+    assert "Missing Measure" in res.errors[0]
+    assert "Missing Col" in res.errors[1]
