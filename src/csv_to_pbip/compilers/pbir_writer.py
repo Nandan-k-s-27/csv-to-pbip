@@ -49,11 +49,34 @@ def _build_projection(binding: FieldBinding) -> dict[str, Any]:
     }
 
 
+_SINGLE_BUCKET_VISUALS = frozenset({"card", "slicer", "tableEx"})
+_CATEGORY_ALIASES = frozenset({"category", "x", "x_axis", "xaxis", "axis", "location"})
+_Y_ALIASES = frozenset({"y", "y_axis", "yaxis", "value", "values", "size"})
+_VALUES_ALIASES = frozenset({"value", "values", "row", "rows", "column", "columns", "field", "fields"})
+
+
+def _normalize_role(visual_type: str, role: str) -> str:
+    """Normalize FieldBinding role names to case-sensitive PBIR queryState bucket keys."""
+    low = role.strip().lower()
+    if visual_type in _SINGLE_BUCKET_VISUALS:
+        if low in _VALUES_ALIASES:
+            return "Values"
+        return role
+    if low in _CATEGORY_ALIASES:
+        return "Category"
+    if low in _Y_ALIASES:
+        return "Y"
+    if low == "series":
+        return "Series"
+    return role
+
+
 def _build_visual_json(visual: VisualSpec, z_index: int, tab_order: int) -> dict[str, Any]:
     box = grid_to_pixels(visual.grid)
     query_state: dict[str, dict[str, Any]] = {}
     for b in visual.bindings:
-        bucket = query_state.setdefault(b.role, {"projections": []})
+        norm_role = _normalize_role(visual.visual_type, b.role)
+        bucket = query_state.setdefault(norm_role, {"projections": []})
         bucket["projections"].append(_build_projection(b))
 
     escaped_title = visual.title.replace("'", "''")

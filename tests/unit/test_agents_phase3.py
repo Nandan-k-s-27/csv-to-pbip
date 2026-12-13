@@ -366,3 +366,14 @@ def test_table_spec_rejects_multiple_is_key_columns() -> None:
                 ColumnSpec(name="ProdKey", source_column="prod", data_type="string", is_key=True),
             ],
         )
+
+
+def test_pbir_normalize_role() -> None:
+    from csv_to_pbip.compilers.pbir_writer import _normalize_role
+
+    assert _normalize_role("lineChart", "category") == "Category"
+    assert _normalize_role("lineChart", "y") == "Y"
+    assert _normalize_role("tableEx", "row") == "Values"
+    assert _normalize_role("tableEx", "value") == "Values"
+    assert _normalize_role("slicer", "value") == "Values"
+    assert _normalize_role("card", "value") == "Values"
