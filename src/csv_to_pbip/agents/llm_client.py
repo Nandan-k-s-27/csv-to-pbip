@@ -61,7 +61,7 @@ class GeminiClient:
         model: str | None = None,
         api_key: str | None = None,
         max_tokens: int = 4096,
-        timeout: float = 60.0,
+        timeout: float = 120.0,
         max_http_retries: int = 3,
     ) -> None:
         resolved_key = api_key or os.environ.get("GEMINI_API_KEY", "")
@@ -96,15 +96,21 @@ class GeminiClient:
         }
         response: httpx.Response | None = None
         for attempt in range(self.max_http_retries + 1):
-            response = httpx.post(
-                url,
-                headers={
-                    "Content-Type": "application/json",
-                    "x-goog-api-key": self._api_key,
-                },
-                json=payload,
-                timeout=self.timeout,
-            )
+            try:
+                response = httpx.post(
+                    url,
+                    headers={
+                        "Content-Type": "application/json",
+                        "x-goog-api-key": self._api_key,
+                    },
+                    json=payload,
+                    timeout=self.timeout,
+                )
+            except httpx.TransportError:
+                if attempt < self.max_http_retries:
+                    time.sleep(float(2**attempt))
+                    continue
+                raise
             if (
                 response.status_code in TRANSIENT_HTTP_STATUS_CODES
                 and attempt < self.max_http_retries

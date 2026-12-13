@@ -226,6 +226,28 @@ def test_gemini_client_retries_transient_503(monkeypatch: pytest.MonkeyPatch) ->
         mock_sleep.assert_called_once_with(1.0)
 
 
+def test_gemini_client_retries_read_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    monkeypatch.setenv("GEMINI_API_KEY", "AIza-test-dummy")
+    ok_resp = MagicMock(status_code=200)
+    ok_resp.json.return_value = {
+        "candidates": [{"content": {"parts": [{"text": '{"value": 11}'}]}}],
+        "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 5},
+    }
+    with (
+        patch(
+            "csv_to_pbip.agents.llm_client.httpx.post",
+            side_effect=[httpx.ReadTimeout("timed out"), ok_resp],
+        ),
+        patch("csv_to_pbip.agents.llm_client.time.sleep") as mock_sleep,
+    ):
+        client = GeminiClient()
+        resp = client.complete("sys", "usr", _DummySpec)
+        assert json.loads(resp.content) == {"value": 11}
+        mock_sleep.assert_called_once_with(1.0)
+
+
 def test_mock_client_fixture_lookup(tmp_path: Path) -> None:
     from csv_to_pbip.agents.llm_client import compute_prompt_hash
 
