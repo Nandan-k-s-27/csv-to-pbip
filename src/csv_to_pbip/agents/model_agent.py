@@ -133,6 +133,7 @@ def build_deterministic_model_json(analysis: AnalysisSpec, profile: ProfileSpec)
 
     fact_columns: list[ColumnSpec] = []
     fact_source_cols: list[str] = []
+    fact_has_key = False
     dim_tables: list[TableSpec] = []
     relationships: list[RelationshipSpec] = []
 
@@ -156,12 +157,14 @@ def build_deterministic_model_json(analysis: AnalysisSpec, profile: ProfileSpec)
 
         tmdl_type = _to_tmdl_type(prof.inferred_type)
         if col_a.role == "key":
+            is_primary_key = not fact_has_key
+            fact_has_key = True
             fact_columns.append(
                 ColumnSpec(
                     name=col_a.suggested_display_name or col_a.name,
                     source_column=col_a.name,
                     data_type=tmdl_type,
-                    is_key=True,
+                    is_key=is_primary_key,
                     is_hidden=True,
                     summarize_by="none",
                     description=col_a.rationale or f"Primary key {col_a.name}",

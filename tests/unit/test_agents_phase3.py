@@ -350,3 +350,19 @@ def test_validate_report_bindings_catches_missing_measure_and_column() -> None:
     assert len(res.errors) == 2
     assert "Missing Measure" in res.errors[0]
     assert "Missing Col" in res.errors[1]
+
+
+def test_table_spec_rejects_multiple_is_key_columns() -> None:
+    from pydantic import ValidationError
+
+    from csv_to_pbip.specs.model import ColumnSpec, TableSpec
+
+    with pytest.raises(ValidationError, match="at most 1 key column"):
+        TableSpec(
+            name="Fact Sales",
+            table_kind="fact",
+            columns=[
+                ColumnSpec(name="GeoKey", source_column="geo", data_type="string", is_key=True),
+                ColumnSpec(name="ProdKey", source_column="prod", data_type="string", is_key=True),
+            ],
+        )

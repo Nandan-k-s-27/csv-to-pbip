@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 TmdlDataType = Literal["int64", "double", "decimal", "string", "boolean", "dateTime", "date"]
 SummarizeBy = Literal["none", "sum", "count", "distinctCount", "min", "max", "average"]
@@ -52,6 +52,17 @@ class TableSpec(BaseModel):
     is_date_table: bool = False
     date_column: str | None = None
     description: str = ""
+
+    @model_validator(mode="after")
+    def _validate_single_key_column(self) -> TableSpec:
+        key_cols = [c.name for c in self.columns if c.is_key]
+        if len(key_cols) > 1:
+            raise ValueError(
+                f"Table '{self.name}' has {len(key_cols)} columns with is_key=True "
+                f"({key_cols}); Power BI allows at most 1 key column per table "
+                "(foreign keys on fact tables must have is_key=False)."
+            )
+        return self
 
 
 class RelationshipSpec(BaseModel):
