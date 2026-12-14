@@ -238,6 +238,19 @@ def compile_pbir_report(
                         "type": "RegisteredResources",
                     },
                 },
+                "resourcePackages": [
+                    {
+                        "name": "RegisteredResources",
+                        "type": "RegisteredResources",
+                        "items": [
+                            {
+                                "name": "AccessibleTheme.json",
+                                "path": "AccessibleTheme.json",
+                                "type": "CustomTheme",
+                            }
+                        ],
+                    }
+                ],
             },
             indent=2,
         )
