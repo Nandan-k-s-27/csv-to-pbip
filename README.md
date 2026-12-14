@@ -6,15 +6,7 @@ An AI agent that takes a CSV, TSV, or Parquet dataset and compiles it into a **v
 
 LLMs should never write raw TMDL or PBIR JSON directly. `csv-to-pbip` enforces a strict **Spec -> Compiler -> Validator** architecture:
 
-```mermaid
-flowchart LR
-    A["CSV / TSV / Parquet"] --> B["Deterministic Profiler & PII Masker"]
-    B -->|"ProfileSpec (summary only)"| C["LLM Agents (Analysis, Model, DAX, Report)"]
-    C -->|"Pydantic JSON Specs"| D["Deterministic Compilers (TMDL, M, PBIR, PBIP)"]
-    D --> E["Validation Gate (Schema, TMDL, Integrity, DAX Lint, Layout)"]
-    E -->|"Errors (max 3 retries)"| C
-    E -->|"Pass"| F["Git-Ready PBIP + run_manifest.json"]
-```
+![csv-to-pbip Architecture](docs/images/architecture.jpg)
 
 ## Quickstart
 
