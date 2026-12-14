@@ -432,3 +432,40 @@ def test_normalize_model_spec_fixes_dim_date_and_measures() -> None:
     assert any(c.name == "Date" for c in dim_date.columns)
     assert fixed.relationships[0].to_table == "Dim Date"
     assert fixed.relationships[0].to_column == "Date"
+
+
+def test_normalize_model_spec_backfills_missing_fk_column() -> None:
+    from csv_to_pbip.agents.model_agent import normalize_model_spec
+    from csv_to_pbip.specs.model import ColumnSpec, ModelSpec, RelationshipSpec, TableSpec
+
+    raw = ModelSpec(
+        model_name="Healthcare",
+        source_path_default="data/healthcare.csv",
+        tables=[
+            TableSpec(
+                name="Fact Visits",
+                table_kind="fact",
+                source_columns=["visit_id"],
+                columns=[ColumnSpec(name="Visit ID", source_column="visit_id", data_type="int64", is_key=True)],
+            ),
+            TableSpec(
+                name="Dim Branch",
+                table_kind="dimension",
+                source_columns=["branch"],
+                columns=[ColumnSpec(name="Branch", source_column="branch", data_type="string", is_key=True)],
+            ),
+        ],
+        relationships=[
+            RelationshipSpec(
+                name="Visits_to_Branch",
+                from_table="Fact Visits",
+                from_column="Branch",
+                to_table="Dim Branch",
+                to_column="Branch",
+            )
+        ],
+    )
+    fixed = normalize_model_spec(raw)
+    fact = next(t for t in fixed.tables if t.name == "Fact Visits")
+    assert "Branch" in {c.name for c in fact.columns}
+    assert "branch" in fact.source_columns

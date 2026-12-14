@@ -375,6 +375,33 @@ def normalize_model_spec(spec: ModelSpec) -> ModelSpec:
             )
         )
 
+    # Ensure every relationship's from_column exists on from_table (add missing FK columns)
+    tables_by_name = {t.name: t for t in new_tables}
+    for rel in new_relationships:
+        from_t = tables_by_name.get(rel.from_table)
+        to_t = tables_by_name.get(rel.to_table)
+        if from_t is None or to_t is None:
+            continue
+        from_col_names = {c.name for c in from_t.columns}
+        if rel.from_column not in from_col_names:
+            to_col = next((c for c in to_t.columns if c.name == rel.to_column), None)
+            if to_col is not None:
+                existing_srcs = {c.source_column for c in from_t.columns}
+                if to_col.source_column not in existing_srcs:
+                    from_t.columns.append(
+                        ColumnSpec(
+                            name=rel.from_column,
+                            source_column=to_col.source_column,
+                            data_type=to_col.data_type,
+                            is_key=False,
+                            is_hidden=True,
+                            summarize_by="none",
+                            description=f"Foreign key to {rel.to_table}.",
+                        )
+                    )
+                    if to_col.source_column not in from_t.source_columns:
+                        from_t.source_columns.append(to_col.source_column)
+
     return spec.model_copy(update={"tables": new_tables, "relationships": new_relationships})
 
 

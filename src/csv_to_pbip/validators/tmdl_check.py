@@ -98,15 +98,28 @@ def parse_and_validate_tmdl(
 
     errors.extend(f"model.tmdl references missing table: {rt}" for rt in ref_tables if rt not in tables_found)
 
-    # Parse relationships.tmdl
+    # Parse relationships.tmdl and verify fromColumn / toColumn exist
     relationships_found: list[str] = []
     rel_path = defn_dir / "relationships.tmdl"
     if rel_path.is_file():
-        relationships_found.extend(
-            line[len("relationship ") :].strip()
-            for line in rel_path.read_text(encoding="utf-8").splitlines()
-            if line.startswith("relationship ")
-        )
+        current_rel = ""
+        for raw_line in rel_path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if line.startswith("relationship "):
+                current_rel = _unquote(line[len("relationship ") :])
+                relationships_found.append(current_rel)
+            elif line.startswith(("fromColumn:", "toColumn:")):
+                ref = line.split(":", 1)[1].strip()
+                if "." in ref:
+                    tbl_part, col_part = ref.rsplit(".", 1)
+                    tbl = _unquote(tbl_part)
+                    col = _unquote(col_part)
+                    if tbl not in columns_by_table:
+                        errors.append(f"Relationship '{current_rel}' references missing table '{tbl}'")
+                    elif col not in columns_by_table[tbl]:
+                        errors.append(
+                            f"Relationship '{current_rel}' references missing column '{tbl}.{col}'"
+                        )
 
     # Round-trip comparison against ModelSpec
     if expected_model is not None:
