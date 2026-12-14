@@ -23,7 +23,7 @@ class ColumnSpec(BaseModel):
     format_string: str | None = None
     data_category: str | None = None
     display_folder: str | None = None
-    description: str = ""
+    description: str = Field(default="", description="Concise 1-sentence description (max 15 words).")
     sort_by_column: str | None = None
 
     @model_validator(mode="after")
@@ -58,7 +58,7 @@ class TableSpec(BaseModel):
     hierarchies: list[HierarchySpec] = Field(default_factory=list)
     is_date_table: bool = False
     date_column: str | None = None
-    description: str = ""
+    description: str = Field(default="", description="Concise 1-sentence description (max 15 words).")
 
     @model_validator(mode="after")
     def _validate_single_key_column(self) -> TableSpec:
