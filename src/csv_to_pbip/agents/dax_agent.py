@@ -178,6 +178,56 @@ def build_deterministic_measures_json(analysis: AnalysisSpec, model: ModelSpec) 
     return MeasureSetSpec(measures=measures).model_dump_json(indent=2)
 
 
+def normalize_measure_columns(measure_set: MeasureSetSpec, model: ModelSpec) -> MeasureSetSpec:
+    """Resolve source_column or case-insensitive column references to exact ModelSpec names."""
+    lookup: dict[str, dict[str, str]] = {}
+    exact_names: dict[str, set[str]] = {}
+    for table in model.tables:
+        t_exact: set[str] = set()
+        t_map: dict[str, str] = {}
+        for col in table.columns:
+            t_exact.add(col.name)
+            t_map[col.name.lower()] = col.name
+            t_map.setdefault(col.source_column, col.name)
+            t_map.setdefault(col.source_column.lower(), col.name)
+        exact_names[table.name] = t_exact
+        lookup[table.name] = t_map
+
+    def _resolve(table_name: str | None, col_name: str | None) -> str | None:
+        if not table_name or not col_name:
+            return col_name
+        if col_name in exact_names.get(table_name, set()):
+            return col_name
+        t_map = lookup.get(table_name, {})
+        return t_map.get(col_name) or t_map.get(col_name.lower()) or col_name
+
+    updated: list[MeasureDefinitionSpec] = []
+    for m in measure_set.measures:
+        new_col = _resolve(m.base_table, m.column)
+        new_start = _resolve(m.base_table, m.start_date_column)
+        new_end = _resolve(m.base_table, m.end_date_column)
+        new_dim = _resolve(m.category_table, m.dimension_column)
+        if (new_col, new_start, new_end, new_dim) != (
+            m.column,
+            m.start_date_column,
+            m.end_date_column,
+            m.dimension_column,
+        ):
+            updated.append(
+                m.model_copy(
+                    update={
+                        "column": new_col,
+                        "start_date_column": new_start,
+                        "end_date_column": new_end,
+                        "dimension_column": new_dim,
+                    }
+                )
+            )
+        else:
+            updated.append(m)
+    return measure_set.model_copy(update={"measures": updated})
+
+
 class DaxAgent(BaseAgent[MeasureSetSpec]):
     """Selects parameterized DAX patterns for ModelSpec."""
 

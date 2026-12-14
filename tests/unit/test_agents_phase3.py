@@ -469,3 +469,46 @@ def test_normalize_model_spec_backfills_missing_fk_column() -> None:
     fact = next(t for t in fixed.tables if t.name == "Fact Visits")
     assert "Branch" in {c.name for c in fact.columns}
     assert "branch" in fact.source_columns
+
+
+def test_normalize_measure_columns_resolves_source_column() -> None:
+    from csv_to_pbip.agents.dax_agent import normalize_measure_columns
+    from csv_to_pbip.specs.measures import MeasureDefinitionSpec, MeasureSetSpec
+    from csv_to_pbip.specs.model import ColumnSpec, ModelSpec, TableSpec
+
+    model = ModelSpec(
+        model_name="HR",
+        source_path_default="data/hr.csv",
+        tables=[
+            TableSpec(
+                name="Fact Employees",
+                table_kind="fact",
+                columns=[ColumnSpec(name="Annual Salary", source_column="annual_salary", data_type="decimal")],
+            ),
+            TableSpec(
+                name="Dim Department",
+                table_kind="dimension",
+                columns=[ColumnSpec(name="Department", source_column="department", data_type="string", is_key=True)],
+            ),
+        ],
+    )
+    mset = MeasureSetSpec(
+        measures=[
+            MeasureDefinitionSpec(
+                name="Total Salary",
+                pattern="sum",
+                base_table="Fact Employees",
+                column="annual_salary",
+            ),
+            MeasureDefinitionSpec(
+                name="Salary % of Dept",
+                pattern="pct_of_total",
+                numerator_measure="Total Salary",
+                category_table="Dim Department",
+                dimension_column="department",
+            ),
+        ]
+    )
+    fixed = normalize_measure_columns(mset, model)
+    assert fixed.measures[0].column == "Annual Salary"
+    assert fixed.measures[1].dimension_column == "Department"

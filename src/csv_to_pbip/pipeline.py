@@ -20,6 +20,7 @@ from csv_to_pbip.agents import (
     ModelAgent,
     ReportAgent,
 )
+from csv_to_pbip.agents.dax_agent import normalize_measure_columns
 from csv_to_pbip.compilers import compile_pbir_report, compile_semantic_model, write_pbip_file
 from csv_to_pbip.dax_patterns import compile_measure_set
 from csv_to_pbip.ingest import (
@@ -161,14 +162,17 @@ def run_pipeline(
     dax_attempts = dax_res.attempts
     compiled_measures: list[tuple[Any, str]] = []
     dax_errors: list[str] = []
+    valid_cols_summary = {t.name: [c.name for c in t.columns] for t in model_spec.tables}
 
     for _retry in range(4):
+        normalized_spec = normalize_measure_columns(dax_res.spec, model_spec)
         try:
-            compiled_measures = compile_measure_set(dax_res.spec, allow_custom_dax=allow_custom_dax)
+            compiled_measures = compile_measure_set(normalized_spec, allow_custom_dax=allow_custom_dax)
             dax_lint = lint_compiled_measures(
                 compiled_measures, model_spec, allow_custom_dax=allow_custom_dax
             )
             if dax_lint.passed:
+                dax_res = dax_res.model_copy(update={"spec": normalized_spec})
                 dax_errors = []
                 break
             dax_errors = dax_lint.errors
@@ -180,6 +184,7 @@ def run_pipeline(
         err_feedback = "\n".join(dax_errors)
         dax_res = dax_agent.run_with_prompt(
             f"Fix DAX errors:\n{err_feedback}\n\n"
+            f"VALID_COLUMNS_BY_TABLE:\n{json.dumps(valid_cols_summary)}\n\n"
             f"ANALYSIS_JSON:\n{analysis.model_dump_json()}\n\n"
             f"MODEL_JSON:\n{model_spec.model_dump_json()}"
         )
