@@ -377,3 +377,19 @@ def test_pbir_normalize_role() -> None:
     assert _normalize_role("tableEx", "value") == "Values"
     assert _normalize_role("slicer", "value") == "Values"
     assert _normalize_role("card", "value") == "Values"
+
+
+def test_table_spec_rejects_duplicate_source_column() -> None:
+    from pydantic import ValidationError
+
+    from csv_to_pbip.specs.model import ColumnSpec, TableSpec
+
+    with pytest.raises(ValidationError, match="unique source_column"):
+        TableSpec(
+            name="Dim Geography",
+            table_kind="dimension",
+            columns=[
+                ColumnSpec(name="RegionKey", source_column="region", data_type="string", is_key=True),
+                ColumnSpec(name="Region", source_column="region", data_type="string"),
+            ],
+        )

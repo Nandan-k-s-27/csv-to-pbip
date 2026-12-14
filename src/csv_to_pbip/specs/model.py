@@ -62,6 +62,16 @@ class TableSpec(BaseModel):
                 f"({key_cols}); Power BI allows at most 1 key column per table "
                 "(foreign keys on fact tables must have is_key=False)."
             )
+        if self.table_kind in ("fact", "dimension"):
+            seen_src: dict[str, str] = {}
+            for c in self.columns:
+                if c.source_column in seen_src:
+                    raise ValueError(
+                        f"Table '{self.name}' has multiple columns ('{seen_src[c.source_column]}' "
+                        f"and '{c.name}') bound to the same source_column '{c.source_column}'. "
+                        "Each column in a table must have a unique source_column."
+                    )
+                seen_src[c.source_column] = c.name
         return self
 
 

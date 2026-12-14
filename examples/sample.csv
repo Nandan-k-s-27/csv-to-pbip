@@ -1,7 +1,101 @@
 order_id,order_date,region,category,units_sold,unit_price,revenue
-101,2026-01-01,North,Electronics,2,250.00,500.00
-102,2026-01-02,South,Furniture,1,420.00,420.00
-103,2026-01-03,East,Office Supplies,5,15.00,75.00
-104,2026-01-04,West,Electronics,3,180.00,540.00
-105,2026-01-05,North,Furniture,2,310.00,620.00
-106,2026-01-06,South,Electronics,4,125.00,500.00
+101,2025-01-03,North,Electronics,5,180.00,900.00
+102,2025-01-10,South,Furniture,4,310.00,1240.00
+103,2025-01-17,East,Office Supplies,2,15.00,30.00
+104,2025-01-24,West,Software,7,99.00,693.00
+105,2025-01-31,North,Electronics,1,125.00,125.00
+106,2025-02-08,South,Furniture,4,210.00,840.00
+107,2025-02-15,East,Office Supplies,4,68.00,272.00
+108,2025-02-22,South,Software,8,249.00,1992.00
+109,2025-03-01,North,Electronics,1,180.00,180.00
+110,2025-03-08,South,Furniture,7,420.00,2940.00
+111,2025-03-16,East,Office Supplies,3,24.00,72.00
+112,2025-03-23,West,Software,6,99.00,594.00
+113,2025-03-30,North,Electronics,2,390.00,780.00
+114,2025-04-06,South,Furniture,2,420.00,840.00
+115,2025-04-13,East,Office Supplies,5,15.00,75.00
+116,2025-04-21,West,Software,2,499.00,998.00
+117,2025-04-28,North,Electronics,2,250.00,500.00
+118,2025-05-05,South,Furniture,6,310.00,1860.00
+119,2025-05-12,East,Office Supplies,2,15.00,30.00
+120,2025-05-19,West,Software,4,249.00,996.00
+121,2025-05-27,North,Electronics,4,125.00,500.00
+122,2025-06-03,West,Furniture,5,580.00,2900.00
+123,2025-06-10,East,Office Supplies,6,24.00,144.00
+124,2025-06-17,West,Software,6,249.00,1494.00
+125,2025-06-24,North,Electronics,4,250.00,1000.00
+126,2025-07-02,South,Electronics,3,180.00,540.00
+127,2025-07-09,East,Office Supplies,3,68.00,204.00
+128,2025-07-16,West,Software,7,249.00,1743.00
+129,2025-07-23,South,Electronics,6,125.00,750.00
+130,2025-07-30,South,Furniture,4,210.00,840.00
+131,2025-08-07,East,Office Supplies,7,45.00,315.00
+132,2025-08-14,West,Software,2,149.00,298.00
+133,2025-08-21,North,Electronics,6,180.00,1080.00
+134,2025-08-28,South,Furniture,8,580.00,4640.00
+135,2025-09-04,East,Office Supplies,8,24.00,192.00
+136,2025-09-12,East,Furniture,4,420.00,1680.00
+137,2025-09-19,North,Electronics,7,390.00,2730.00
+138,2025-09-26,South,Furniture,6,310.00,1860.00
+139,2025-10-03,East,Office Supplies,3,68.00,204.00
+140,2025-10-10,West,Software,2,99.00,198.00
+141,2025-10-18,North,Electronics,3,180.00,540.00
+142,2025-10-25,South,Furniture,7,210.00,1470.00
+143,2025-11-01,West,Office Supplies,7,68.00,476.00
+144,2025-11-08,West,Software,5,99.00,495.00
+145,2025-11-15,North,Electronics,2,250.00,500.00
+146,2025-11-23,South,Office Supplies,2,45.00,90.00
+147,2025-11-30,East,Office Supplies,7,24.00,168.00
+148,2025-12-07,West,Software,8,99.00,792.00
+149,2025-12-14,North,Electronics,5,180.00,900.00
+150,2025-12-21,North,Furniture,5,310.00,1550.00
+151,2025-12-29,East,Furniture,6,310.00,1860.00
+152,2026-01-05,West,Software,1,249.00,249.00
+153,2026-01-12,North,Electronics,8,125.00,1000.00
+154,2026-01-19,South,Furniture,2,420.00,840.00
+155,2026-01-26,East,Office Supplies,5,24.00,120.00
+156,2026-02-03,West,Electronics,4,125.00,500.00
+157,2026-02-10,North,Electronics,8,125.00,1000.00
+158,2026-02-17,South,Furniture,3,310.00,930.00
+159,2026-02-24,East,Office Supplies,8,24.00,192.00
+160,2026-03-03,West,Software,5,499.00,2495.00
+161,2026-03-11,North,Furniture,4,420.00,1680.00
+162,2026-03-18,South,Furniture,7,420.00,2940.00
+163,2026-03-25,East,Office Supplies,8,68.00,544.00
+164,2026-04-01,North,Software,4,149.00,596.00
+165,2026-04-08,North,Electronics,2,250.00,500.00
+166,2026-04-16,South,Electronics,4,180.00,720.00
+167,2026-04-23,East,Office Supplies,1,15.00,15.00
+168,2026-04-30,West,Software,1,149.00,149.00
+169,2026-05-07,North,Electronics,2,125.00,250.00
+170,2026-05-14,South,Furniture,6,210.00,1260.00
+171,2026-05-22,South,Office Supplies,8,24.00,192.00
+172,2026-05-29,West,Software,3,499.00,1497.00
+173,2026-06-05,North,Electronics,4,390.00,1560.00
+174,2026-06-12,South,Furniture,7,310.00,2170.00
+175,2026-06-19,East,Office Supplies,2,15.00,30.00
+176,2026-06-27,West,Software,6,499.00,2994.00
+177,2026-07-04,North,Electronics,7,390.00,2730.00
+178,2026-07-11,North,Furniture,2,210.00,420.00
+179,2026-07-18,East,Office Supplies,7,45.00,315.00
+180,2026-07-25,West,Software,2,149.00,298.00
+181,2026-08-02,North,Furniture,4,580.00,2320.00
+182,2026-08-09,South,Furniture,3,580.00,1740.00
+183,2026-08-16,East,Office Supplies,3,45.00,135.00
+184,2026-08-23,West,Software,8,149.00,1192.00
+185,2026-08-30,North,Electronics,8,125.00,1000.00
+186,2026-09-07,South,Electronics,1,125.00,125.00
+187,2026-09-14,East,Office Supplies,4,24.00,96.00
+188,2026-09-21,West,Software,7,499.00,3493.00
+189,2026-09-28,North,Electronics,8,180.00,1440.00
+190,2026-10-05,South,Furniture,7,210.00,1470.00
+191,2026-10-13,East,Furniture,7,210.00,1470.00
+192,2026-10-20,West,Software,5,499.00,2495.00
+193,2026-10-27,North,Electronics,5,390.00,1950.00
+194,2026-11-03,South,Furniture,8,310.00,2480.00
+195,2026-11-10,East,Office Supplies,4,45.00,180.00
+196,2026-11-18,West,Furniture,1,210.00,210.00
+197,2026-11-25,North,Electronics,6,125.00,750.00
+198,2026-12-02,South,Furniture,1,580.00,580.00
+199,2026-12-09,South,Office Supplies,1,15.00,15.00
+200,2026-12-16,West,Software,3,99.00,297.00
