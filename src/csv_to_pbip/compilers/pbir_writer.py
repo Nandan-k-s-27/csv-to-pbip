@@ -35,6 +35,10 @@ def _literal_expr(value: str) -> dict[str, Any]:
     return {"expr": {"Literal": {"Value": value}}}
 
 
+def _color_expr(hex_color: str) -> dict[str, Any]:
+    return {"solid": {"color": _literal_expr(f"'{hex_color}'")}}
+
+
 def _build_projection(binding: FieldBinding) -> dict[str, Any]:
     kind = "Measure" if binding.is_measure else "Column"
     return {
@@ -102,6 +106,52 @@ def _build_visual_json(visual: VisualSpec, z_index: int, tab_order: int) -> dict
                         "properties": {
                             "show": _literal_expr("true"),
                             "text": _literal_expr(f"'{escaped_title}'"),
+                            "fontColor": _color_expr("#0F172A"),
+                            "fontSize": _literal_expr("12D"),
+                            "bold": _literal_expr("true"),
+                        }
+                    }
+                ],
+                "background": [
+                    {
+                        "properties": {
+                            "show": _literal_expr("true"),
+                            "color": _color_expr("#FFFFFF"),
+                            "transparency": _literal_expr("0D"),
+                        }
+                    }
+                ],
+                "border": [
+                    {
+                        "properties": {
+                            "show": _literal_expr("true"),
+                            "color": _color_expr("#E2E8F0"),
+                            "radius": _literal_expr("10D"),
+                            "width": _literal_expr("1D"),
+                        }
+                    }
+                ],
+                "dropShadow": [
+                    {
+                        "properties": {
+                            "show": _literal_expr("true"),
+                            "preset": _literal_expr("'Custom'"),
+                            "position": _literal_expr("'Outer'"),
+                            "color": _color_expr("#0F172A"),
+                            "transparency": _literal_expr("92D"),
+                            "shadowBlur": _literal_expr("12D"),
+                            "shadowDistance": _literal_expr("4D"),
+                            "angle": _literal_expr("90D"),
+                        }
+                    }
+                ],
+                "padding": [
+                    {
+                        "properties": {
+                            "top": _literal_expr("8D"),
+                            "bottom": _literal_expr("8D"),
+                            "left": _literal_expr("12D"),
+                            "right": _literal_expr("12D"),
                         }
                     }
                 ],
@@ -127,7 +177,7 @@ def compile_pbir_report(
     pages_dir = defn_dir / "pages"
     if pages_dir.exists():
         shutil.rmtree(pages_dir)
-    resources_dir = report_dir / "StaticResources" / "SharedResources" / "BaseThemes"
+    resources_dir = report_dir / "StaticResources" / "RegisteredResources"
     pages_dir.mkdir(parents=True, exist_ok=True)
     resources_dir.mkdir(parents=True, exist_ok=True)
 
@@ -177,7 +227,16 @@ def compile_pbir_report(
                             "page": "1.3.95",
                         },
                         "type": "SharedResources",
-                    }
+                    },
+                    "customTheme": {
+                        "name": "AccessibleTheme.json",
+                        "reportVersionAtImport": {
+                            "visual": "1.8.95",
+                            "report": "2.0.95",
+                            "page": "1.3.95",
+                        },
+                        "type": "RegisteredResources",
+                    },
                 },
             },
             indent=2,
@@ -215,6 +274,16 @@ def compile_pbir_report(
                     "displayOption": "FitToPage",
                     "width": PAGE_WIDTH,
                     "height": PAGE_HEIGHT,
+                    "objects": {
+                        "background": [
+                            {
+                                "properties": {
+                                    "color": _color_expr("#F1F5F9"),
+                                    "transparency": _literal_expr("0D"),
+                                }
+                            }
+                        ]
+                    },
                 },
                 indent=2,
             )
