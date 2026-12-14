@@ -55,30 +55,51 @@ def compile_measure(spec: MeasureDefinitionSpec, allow_custom_dax: bool = False)
     if p == "mtd":
         m = _require(spec.numerator_measure, "numerator_measure", p)
         d_col = spec.date_column or "Date"
-        return f"TOTALMTD([{m}], 'Dim Date'[{d_col}])"
+        return (
+            f"IF(ISFILTERED('Dim Date'), TOTALMTD([{m}], 'Dim Date'[{d_col}]), "
+            f"VAR _LatestDate = MAXX(FILTER(VALUES('Dim Date'[{d_col}]), NOT(ISBLANK([{m}]))), 'Dim Date'[{d_col}]) "
+            f"RETURN CALCULATE(TOTALMTD([{m}], 'Dim Date'[{d_col}]), 'Dim Date'[{d_col}] <= _LatestDate))"
+        )
 
     if p == "qtd":
         m = _require(spec.numerator_measure, "numerator_measure", p)
         d_col = spec.date_column or "Date"
-        return f"TOTALQTD([{m}], 'Dim Date'[{d_col}])"
+        return (
+            f"IF(ISFILTERED('Dim Date'), TOTALQTD([{m}], 'Dim Date'[{d_col}]), "
+            f"VAR _LatestDate = MAXX(FILTER(VALUES('Dim Date'[{d_col}]), NOT(ISBLANK([{m}]))), 'Dim Date'[{d_col}]) "
+            f"RETURN CALCULATE(TOTALQTD([{m}], 'Dim Date'[{d_col}]), 'Dim Date'[{d_col}] <= _LatestDate))"
+        )
 
     if p == "ytd":
         m = _require(spec.numerator_measure, "numerator_measure", p)
         d_col = spec.date_column or "Date"
-        return f"TOTALYTD([{m}], 'Dim Date'[{d_col}])"
+        return (
+            f"IF(ISFILTERED('Dim Date'), TOTALYTD([{m}], 'Dim Date'[{d_col}]), "
+            f"VAR _LatestDate = MAXX(FILTER(VALUES('Dim Date'[{d_col}]), NOT(ISBLANK([{m}]))), 'Dim Date'[{d_col}]) "
+            f"RETURN CALCULATE(TOTALYTD([{m}], 'Dim Date'[{d_col}]), 'Dim Date'[{d_col}] <= _LatestDate))"
+        )
 
     if p == "prior_year":
         m = _require(spec.numerator_measure, "numerator_measure", p)
         d_col = spec.date_column or "Date"
-        return f"CALCULATE([{m}], SAMEPERIODLASTYEAR('Dim Date'[{d_col}]))"
+        return (
+            f"IF(ISFILTERED('Dim Date'), CALCULATE([{m}], SAMEPERIODLASTYEAR('Dim Date'[{d_col}])), "
+            f"VAR _LatestDate = MAXX(FILTER(VALUES('Dim Date'[{d_col}]), NOT(ISBLANK([{m}]))), 'Dim Date'[{d_col}]) "
+            f"RETURN CALCULATE(TOTALYTD([{m}], SAMEPERIODLASTYEAR('Dim Date'[{d_col}])), 'Dim Date'[{d_col}] <= _LatestDate))"
+        )
 
     if p == "yoy_pct":
         m = _require(spec.numerator_measure, "numerator_measure", p)
         d_col = spec.date_column or "Date"
         return (
+            f"IF(ISFILTERED('Dim Date'), "
             f"VAR CurrentVal = [{m}] "
             f"VAR PriorVal = CALCULATE([{m}], SAMEPERIODLASTYEAR('Dim Date'[{d_col}])) "
-            f"RETURN DIVIDE(CurrentVal - PriorVal, PriorVal, BLANK())"
+            f"RETURN DIVIDE(CurrentVal - PriorVal, PriorVal, BLANK()), "
+            f"VAR _LatestDate = MAXX(FILTER(VALUES('Dim Date'[{d_col}]), NOT(ISBLANK([{m}]))), 'Dim Date'[{d_col}]) "
+            f"VAR CurrentVal = CALCULATE(TOTALYTD([{m}], 'Dim Date'[{d_col}]), 'Dim Date'[{d_col}] <= _LatestDate) "
+            f"VAR PriorVal = CALCULATE(TOTALYTD([{m}], SAMEPERIODLASTYEAR('Dim Date'[{d_col}])), 'Dim Date'[{d_col}] <= _LatestDate) "
+            f"RETURN DIVIDE(CurrentVal - PriorVal, PriorVal, BLANK()))"
         )
 
     if p == "rolling_12m":
