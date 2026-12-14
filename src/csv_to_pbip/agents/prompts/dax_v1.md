@@ -15,5 +15,5 @@ You are a senior Power BI DAX developer. Given `AnalysisSpec` and `ModelSpec`, e
 - `sum`, `average`, `min`, `max`, `distinct_count`: `base_table`, `column`
 - `mtd`, `qtd`, `ytd`, `prior_year`, `yoy_pct`, `rolling_12m`: `numerator_measure` (optional `date_column`, defaults to `"Date"`)
 - `ratio`: `numerator_measure`, `denominator_measure`
-- `pct_of_total`, `rank_top_n`: `numerator_measure`, `category_table`, `dimension_column`
+- `pct_of_total`, `rank_top_n`: `numerator_measure`, `category_table` (e.g. `"Dim Geography"`), `dimension_column` (e.g. `"Region"`). Do NOT use `column` for these patterns; set `dimension_column` explicitly.
 - `avg_duration_hours`, `sla_pct`: `base_table`, `start_date_column`, `end_date_column` (optional `sla_hours` for `sla_pct`, defaults to `48.0`)
