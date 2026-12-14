@@ -2,6 +2,10 @@
 
 All notable changes to `csv-to-pbip` are documented in this file.
 
+## [1.0.2] - 2026-12-14
+- Cached the offline Microsoft JSON Schema registry (`@lru_cache`) in `json_schema.py` to avoid re-parsing schemas across validation runs.
+- Deduplicated period-to-date DAX pattern generation (`mtd`, `qtd`, `ytd`) into `_time_intel_period_fn` and cleaned up `PERF` lints across `src/` and `evals/`.
+
 ## [1.0.1] - 2026-12-14
 - Switched real LLM backend from Anthropic to Google Gemini (`GeminiClient` via `httpx`, `GEMINI_API_KEY`, `GEMINI_MODEL`, automatic `.env` loading, and HTTP/timeout retries).
 - Added Power BI Desktop compatibility fixes: cleaned CSV export with `Csv.Document` + `Table.TransformColumnTypes`, TMDL `database`/`relationship` quoting, `date` -> `dateTime` normalization, single `isKey` + unique `source_column` validation, and case-sensitive PBIR `queryState` role normalization.
