@@ -2,6 +2,12 @@
 
 All notable changes to `csv-to-pbip` are documented in this file.
 
+## [1.0.1] - 2026-12-14
+- Switched real LLM backend from Anthropic to Google Gemini (`GeminiClient` via `httpx`, `GEMINI_API_KEY`, `GEMINI_MODEL`, automatic `.env` loading, and HTTP/timeout retries).
+- Added Power BI Desktop compatibility fixes: cleaned CSV export with `Csv.Document` + `Table.TransformColumnTypes`, TMDL `database`/`relationship` quoting, `date` -> `dateTime` normalization, single `isKey` + unique `source_column` validation, and case-sensitive PBIR `queryState` role normalization.
+- Upgraded PBIR report styling (slate canvas, rounded white cards, drop shadows, padding, `AccessibleTheme.json` via `resourcePackages`) and anchored unfiltered YTD/MTD/QTD/YoY DAX measures to `_LatestDate`.
+- Expanded `examples/sample.csv` to 100 rows and added the architecture diagram to `README.md`.
+
 ## [1.0.0] - 2026-12-04
 - Complete end-to-end documentation, ADRs (`ADR-001` through `ADR-004`), `KNOWN_GAPS.md`, and `examples/sample.csv`.
 
