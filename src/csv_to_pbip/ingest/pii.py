@@ -53,9 +53,7 @@ def mask_sample_rows(rows: list[dict[str, Any]], pii_columns: set[str]) -> list[
     """Return a copy of sample rows with PII columns replaced by '***MASKED***'."""
     if not pii_columns:
         return rows
-    masked: list[dict[str, Any]] = []
-    for row in rows:
-        masked.append(
-            {k: ("***MASKED***" if k in pii_columns and v is not None else v) for k, v in row.items()}
-        )
-    return masked
+    return [
+        {k: ("***MASKED***" if k in pii_columns and v is not None else v) for k, v in row.items()}
+        for row in rows
+    ]

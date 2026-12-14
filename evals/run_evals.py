@@ -80,14 +80,14 @@ def run_evals(mock: bool = True) -> dict[str, Any]:
         "| Dataset | Schema Valid | TMDL Valid | DAX Lint | Role Accuracy | Measures | Cost (USD) | Latency (ms) |",
         "| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
-    for r in rows:
-        md_lines.append(
-            f"| `{r['dataset']}` | {'PASS' if r['schema_valid'] else 'FAIL'} | "
-            f"{'PASS' if r['tmdl_valid'] else 'FAIL'} | "
-            f"{'PASS' if r['dax_lint_valid'] else 'FAIL'} | "
-            f"{r['role_accuracy_pct']}% | {r['measures_count']} | "
-            f"${r['cost_usd']:.4f} | {r['latency_ms']:.1f} |"
-        )
+    md_lines.extend(
+        f"| `{r['dataset']}` | {'PASS' if r['schema_valid'] else 'FAIL'} | "
+        f"{'PASS' if r['tmdl_valid'] else 'FAIL'} | "
+        f"{'PASS' if r['dax_lint_valid'] else 'FAIL'} | "
+        f"{r['role_accuracy_pct']}% | {r['measures_count']} | "
+        f"${r['cost_usd']:.4f} | {r['latency_ms']:.1f} |"
+        for r in rows
+    )
     (RESULTS_DIR / "eval_summary.md").write_text("\n".join(md_lines) + "\n", encoding="utf-8")
     return summary
 

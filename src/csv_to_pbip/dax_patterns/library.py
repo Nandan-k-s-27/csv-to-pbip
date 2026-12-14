@@ -19,6 +19,15 @@ def _require(val: str | None, field: str, pattern: str) -> str:
     return val
 
 
+def _time_intel_period_fn(fn_name: str, measure: str, date_col: str) -> str:
+    """Build a period-to-date DAX measure anchored to the latest data date when unfiltered."""
+    return (
+        f"IF(ISFILTERED('Dim Date'), {fn_name}([{measure}], 'Dim Date'[{date_col}]), "
+        f"VAR _LatestDate = MAXX(FILTER(VALUES('Dim Date'[{date_col}]), NOT(ISBLANK([{measure}]))), 'Dim Date'[{date_col}]) "
+        f"RETURN CALCULATE({fn_name}([{measure}], 'Dim Date'[{date_col}]), 'Dim Date'[{date_col}] <= _LatestDate))"
+    )
+
+
 def compile_measure(spec: MeasureDefinitionSpec, allow_custom_dax: bool = False) -> str:
     """Compile a MeasureDefinitionSpec into a deterministic DAX expression."""
     p = spec.pattern
@@ -52,32 +61,11 @@ def compile_measure(spec: MeasureDefinitionSpec, allow_custom_dax: bool = False)
         c = _require(spec.column, "column", p)
         return f"DISTINCTCOUNT({t}[{c}])"
 
-    if p == "mtd":
+    if p in ("mtd", "qtd", "ytd"):
+        fn_map = {"mtd": "TOTALMTD", "qtd": "TOTALQTD", "ytd": "TOTALYTD"}
         m = _require(spec.numerator_measure, "numerator_measure", p)
         d_col = spec.date_column or "Date"
-        return (
-            f"IF(ISFILTERED('Dim Date'), TOTALMTD([{m}], 'Dim Date'[{d_col}]), "
-            f"VAR _LatestDate = MAXX(FILTER(VALUES('Dim Date'[{d_col}]), NOT(ISBLANK([{m}]))), 'Dim Date'[{d_col}]) "
-            f"RETURN CALCULATE(TOTALMTD([{m}], 'Dim Date'[{d_col}]), 'Dim Date'[{d_col}] <= _LatestDate))"
-        )
-
-    if p == "qtd":
-        m = _require(spec.numerator_measure, "numerator_measure", p)
-        d_col = spec.date_column or "Date"
-        return (
-            f"IF(ISFILTERED('Dim Date'), TOTALQTD([{m}], 'Dim Date'[{d_col}]), "
-            f"VAR _LatestDate = MAXX(FILTER(VALUES('Dim Date'[{d_col}]), NOT(ISBLANK([{m}]))), 'Dim Date'[{d_col}]) "
-            f"RETURN CALCULATE(TOTALQTD([{m}], 'Dim Date'[{d_col}]), 'Dim Date'[{d_col}] <= _LatestDate))"
-        )
-
-    if p == "ytd":
-        m = _require(spec.numerator_measure, "numerator_measure", p)
-        d_col = spec.date_column or "Date"
-        return (
-            f"IF(ISFILTERED('Dim Date'), TOTALYTD([{m}], 'Dim Date'[{d_col}]), "
-            f"VAR _LatestDate = MAXX(FILTER(VALUES('Dim Date'[{d_col}]), NOT(ISBLANK([{m}]))), 'Dim Date'[{d_col}]) "
-            f"RETURN CALCULATE(TOTALYTD([{m}], 'Dim Date'[{d_col}]), 'Dim Date'[{d_col}] <= _LatestDate))"
-        )
+        return _time_intel_period_fn(fn_map[p], m, d_col)
 
     if p == "prior_year":
         m = _require(spec.numerator_measure, "numerator_measure", p)

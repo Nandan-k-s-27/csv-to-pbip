@@ -113,15 +113,15 @@ def build_deterministic_analysis_json(profile: ProfileSpec) -> str:
             required_columns=[],
         )
     ]
-    for m in measure_cols[:3]:
-        kpis.append(
-            CandidateKPI(
-                name=f"Total {m.replace('_', ' ').title()}",
-                description=f"Sum of {m}",
-                formula_hint=f"SUM({m})",
-                required_columns=[m],
-            )
+    kpis.extend(
+        CandidateKPI(
+            name=f"Total {m.replace('_', ' ').title()}",
+            description=f"Sum of {m}",
+            formula_hint=f"SUM({m})",
+            required_columns=[m],
         )
+        for m in measure_cols[:3]
+    )
 
     spec = AnalysisSpec(
         dataset_name=profile.dataset_name,

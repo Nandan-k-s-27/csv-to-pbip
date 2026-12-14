@@ -34,14 +34,15 @@ def parse_and_validate_tmdl(
     expected_model: ModelSpec | None = None,
 ) -> TmdlParseResult:
     """Parse generated TMDL files and verify structure (and round-trip against ModelSpec)."""
-    errors: list[str] = []
     defn_dir = semantic_model_dir / "definition"
     if not defn_dir.is_dir():
         return TmdlParseResult(passed=False, errors=[f"Missing definition dir: {defn_dir}"])
 
-    for req in ("database.tmdl", "model.tmdl", "expressions.tmdl"):
-        if not (defn_dir / req).is_file():
-            errors.append(f"Missing required TMDL file: {req}")
+    errors: list[str] = [
+        f"Missing required TMDL file: {req}"
+        for req in ("database.tmdl", "model.tmdl", "expressions.tmdl")
+        if not (defn_dir / req).is_file()
+    ]
 
     # Check expressions.tmdl for SourcePath parameter
     has_source_path = False
@@ -95,17 +96,17 @@ def parse_and_validate_tmdl(
             if current_table is None:
                 errors.append(f"{tmdl_file.name}: no 'table' declaration found")
 
-    for rt in ref_tables:
-        if rt not in tables_found:
-            errors.append(f"model.tmdl references missing table: {rt}")
+    errors.extend(f"model.tmdl references missing table: {rt}" for rt in ref_tables if rt not in tables_found)
 
     # Parse relationships.tmdl
     relationships_found: list[str] = []
     rel_path = defn_dir / "relationships.tmdl"
     if rel_path.is_file():
-        for line in rel_path.read_text(encoding="utf-8").splitlines():
-            if line.startswith("relationship "):
-                relationships_found.append(line[len("relationship ") :].strip())
+        relationships_found.extend(
+            line[len("relationship ") :].strip()
+            for line in rel_path.read_text(encoding="utf-8").splitlines()
+            if line.startswith("relationship ")
+        )
 
     # Round-trip comparison against ModelSpec
     if expected_model is not None:

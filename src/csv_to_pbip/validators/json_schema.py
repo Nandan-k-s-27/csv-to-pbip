@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,7 @@ class SchemaValidationResult(BaseModel):
     errors: list[str] = Field(default_factory=list)
 
 
+@lru_cache(maxsize=4)
 def build_schema_registry(
     schemas_dir: Path = DEFAULT_SCHEMAS_DIR,
 ) -> tuple[Registry[Any], dict[str, dict[str, Any]]]:

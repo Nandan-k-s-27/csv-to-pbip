@@ -71,7 +71,7 @@ def validate_pbip_integrity(pbip_dir: Path) -> IntegrityResult:
                 seen_visual_names.add(v_name)
 
                 query_state = v_data.get("visual", {}).get("query", {}).get("queryState", {})
-                for _role, bucket in query_state.items():
+                for bucket in query_state.values():
                     for proj in bucket.get("projections", []):
                         field = proj.get("field", {})
                         if "Measure" in field:
