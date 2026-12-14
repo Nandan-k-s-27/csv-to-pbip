@@ -26,6 +26,13 @@ class ColumnSpec(BaseModel):
     description: str = ""
     sort_by_column: str | None = None
 
+    @model_validator(mode="after")
+    def _normalize_tmdl_data_type(self) -> ColumnSpec:
+        # TMDL / TOM DataType enum only supports 'dateTime', not 'date'
+        if self.data_type == "date":
+            self.data_type = "dateTime"
+        return self
+
 
 class HierarchyLevelSpec(BaseModel):
     """Single level in a TMDL hierarchy."""
