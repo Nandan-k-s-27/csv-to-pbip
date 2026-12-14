@@ -393,3 +393,42 @@ def test_table_spec_rejects_duplicate_source_column() -> None:
                 ColumnSpec(name="Region", source_column="region", data_type="string"),
             ],
         )
+
+
+def test_normalize_model_spec_fixes_dim_date_and_measures() -> None:
+    from csv_to_pbip.agents.model_agent import normalize_model_spec
+    from csv_to_pbip.specs.model import ColumnSpec, ModelSpec, RelationshipSpec, TableSpec
+
+    raw = ModelSpec(
+        model_name="Healthcare",
+        source_path_default="data/healthcare.csv",
+        tables=[
+            TableSpec(
+                name="Fact Visits",
+                table_kind="fact",
+                columns=[ColumnSpec(name="visit_date", source_column="visit_date", data_type="dateTime")],
+            ),
+            TableSpec(
+                name="Calendar",
+                table_kind="date",
+                columns=[ColumnSpec(name="VisitDate", source_column="VisitDate", data_type="dateTime", is_key=True)],
+            ),
+        ],
+        relationships=[
+            RelationshipSpec(
+                name="Visits_to_Calendar",
+                from_table="Fact Visits",
+                from_column="visit_date",
+                to_table="Calendar",
+                to_column="VisitDate",
+            )
+        ],
+    )
+    fixed = normalize_model_spec(raw)
+    table_names = {t.name for t in fixed.tables}
+    assert "Dim Date" in table_names
+    assert "_Measures" in table_names
+    dim_date = next(t for t in fixed.tables if t.name == "Dim Date")
+    assert any(c.name == "Date" for c in dim_date.columns)
+    assert fixed.relationships[0].to_table == "Dim Date"
+    assert fixed.relationships[0].to_column == "Date"

@@ -312,6 +312,72 @@ def build_deterministic_model_json(analysis: AnalysisSpec, profile: ProfileSpec)
     return spec.model_dump_json(indent=2)
 
 
+def normalize_model_spec(spec: ModelSpec) -> ModelSpec:
+    """Ensure Dim Date matches m_query.py's fixed schema and _Measures exists."""
+    new_tables: list[TableSpec] = []
+    date_table_names: set[str] = set()
+    has_date_table = False
+    has_measures_table = False
+
+    for table in spec.tables:
+        if table.table_kind == "date":
+            date_table_names.add(table.name)
+            if not has_date_table:
+                new_tables.append(_build_dim_date_table())
+                has_date_table = True
+            continue
+        if table.table_kind == "measures":
+            has_measures_table = True
+        new_tables.append(table)
+
+    new_relationships: list[RelationshipSpec] = []
+    for rel in spec.relationships:
+        if rel.to_table in date_table_names:
+            new_relationships.append(
+                rel.model_copy(update={"to_table": "Dim Date", "to_column": "Date"})
+            )
+        else:
+            new_relationships.append(rel)
+
+    if not has_date_table:
+        for table in new_tables:
+            if table.table_kind == "fact":
+                date_cols = [c for c in table.columns if c.data_type == "dateTime"]
+                if date_cols:
+                    new_tables.append(_build_dim_date_table())
+                    new_relationships.append(
+                        RelationshipSpec(
+                            name=f"{table.name.replace(' ', '_')}_to_Dim_Date",
+                            from_table=table.name,
+                            from_column=date_cols[0].name,
+                            to_table="Dim Date",
+                            to_column="Date",
+                            is_active=True,
+                        )
+                    )
+                    break
+
+    if not has_measures_table:
+        new_tables.append(
+            TableSpec(
+                name="_Measures",
+                table_kind="measures",
+                description="Dedicated table for holding model measures and KPIs.",
+                columns=[
+                    ColumnSpec(
+                        name="DummyColumn",
+                        source_column="_Placeholder",
+                        data_type="string",
+                        is_hidden=True,
+                        summarize_by="none",
+                    )
+                ],
+            )
+        )
+
+    return spec.model_copy(update={"tables": new_tables, "relationships": new_relationships})
+
+
 class ModelAgent(BaseAgent[ModelSpec]):
     """Designs a star-schema ModelSpec from AnalysisSpec and ProfileSpec."""
 
@@ -342,4 +408,5 @@ class ModelAgent(BaseAgent[ModelSpec]):
             f"ANALYSIS_JSON:\n{json.dumps(payload_a, indent=2)}\n\n"
             f"PROFILE_JSON:\n{json.dumps(payload_p, indent=2)}"
         )
-        return self.run_with_prompt(user_prompt)
+        result = self.run_with_prompt(user_prompt)
+        return result.model_copy(update={"spec": normalize_model_spec(result.spec)})
