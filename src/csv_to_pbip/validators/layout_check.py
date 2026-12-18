@@ -18,17 +18,32 @@ class LayoutCheckResult(BaseModel):
 
 
 def validate_report_layout(report: ReportSpec, max_visuals_per_page: int = 8) -> LayoutCheckResult:
-    """Validate page visual counts, canvas bounds, and non-overlapping boxes."""
+    """Validate page IDs, visual counts, canvas bounds, and non-overlapping boxes."""
     errors: list[str] = []
+    if not report.pages:
+        errors.append("Report must contain at least one page.")
 
+    seen_page_ids: set[str] = set()
     for page in report.pages:
+        if not page.id or any(ch in page.id for ch in ("/", "\\")):
+            errors.append(f"Invalid page id '{page.id}'.")
+        if page.id in seen_page_ids:
+            errors.append(f"Duplicate page id '{page.id}'.")
+        seen_page_ids.add(page.id)
+
         if len(page.visuals) > max_visuals_per_page:
             errors.append(
                 f"Page '{page.id}' has {len(page.visuals)} visuals (max {max_visuals_per_page})."
             )
 
+        seen_visual_ids: set[str] = set()
         boxes: list[tuple[str, int, int, int, int]] = []
         for vis in page.visuals:
+            if not vis.id or any(ch in vis.id for ch in ("/", "\\")):
+                errors.append(f"Page '{page.id}' has invalid visual id '{vis.id}'.")
+            if vis.id in seen_visual_ids:
+                errors.append(f"Page '{page.id}' has duplicate visual id '{vis.id}'.")
+            seen_visual_ids.add(vis.id)
             b = grid_to_pixels(vis.grid)
             if b.x < 0 or b.y < 0 or b.x + b.width > PAGE_WIDTH or b.y + b.height > PAGE_HEIGHT:
                 errors.append(

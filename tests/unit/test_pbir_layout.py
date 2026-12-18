@@ -82,3 +82,27 @@ def test_pbir_and_pbip_compile_and_schema_validate(tmp_path: Path) -> None:
     schema_res = validate_pbip_json_schemas(pbip_dir)
     assert schema_res.passed, schema_res.errors
     assert schema_res.files_checked >= 15
+
+
+def test_layout_validator_catches_duplicate_ids_and_empty_pages() -> None:
+    assert not validate_report_layout(ReportSpec(report_name="Empty", pages=[])).passed
+
+    v = VisualSpec(
+        id="dup",
+        title="Title\nLine2",
+        visual_type="card",
+        grid=GridPosition(col=0, row=0, col_span=4, row_span=2),
+        bindings=[FieldBinding(role="Values", entity="_Measures", property="M1", is_measure=True)],
+    )
+    v2 = v.model_copy(update={"grid": GridPosition(col=4, row=0, col_span=4, row_span=2)})
+    bad = ReportSpec(
+        report_name="Dup",
+        pages=[
+            PageSpec(id="P1", display_name="P1", visuals=[v, v2]),
+            PageSpec(id="P1", display_name="P1 Again", visuals=[]),
+        ],
+    )
+    res = validate_report_layout(bad)
+    assert not res.passed
+    assert any("Duplicate page id" in e for e in res.errors)
+    assert any("duplicate visual id" in e for e in res.errors)

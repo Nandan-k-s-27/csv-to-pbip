@@ -15,9 +15,13 @@ _TMDL_TO_M_TYPE: dict[str, str] = {
 }
 
 
+def _escape_m_str(value: str) -> str:
+    return value.replace('"', '""')
+
+
 def build_source_path_expression(default_path: str) -> str:
     """Build the portable SourcePath M parameter expression."""
-    escaped = default_path.replace('"', '""')
+    escaped = _escape_m_str(default_path)
     return (
         f'"{escaped}" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]'
     )
@@ -51,7 +55,7 @@ def build_table_m_partition(table: TableSpec, source_format: str = "parquet") ->
         if source_format == "parquet"
         else 'Csv.Document(File.Contents(SourcePath), [Delimiter=",", Encoding=65001, QuoteStyle=QuoteStyle.Csv])'
     )
-    cols_literal = ", ".join(f'"{c}"' for c in table.source_columns)
+    cols_literal = ", ".join(f'"{_escape_m_str(c)}"' for c in table.source_columns)
     lines = [
         "let",
         f"    Source = {loader},",
@@ -78,10 +82,12 @@ def build_table_m_partition(table: TableSpec, source_format: str = "parquet") ->
                 continue
             seen_src.add(src)
             m_type = _TMDL_TO_M_TYPE.get(col.data_type, "type text")
-            type_pairs.append(f'{{"{src}", {m_type}}}')
+            type_pairs.append(f'{{"{_escape_m_str(src)}", {m_type}}}')
         if type_pairs:
             pairs_str = ", ".join(type_pairs)
-            lines.append(f"    TypedColumns = Table.TransformColumnTypes({prev}, {{{pairs_str}}}),")
+            lines.append(
+                f'    TypedColumns = Table.TransformColumnTypes({prev}, {{{pairs_str}}}, "en-US"),'
+            )
             prev = "TypedColumns"
 
     if table.table_kind == "dimension":

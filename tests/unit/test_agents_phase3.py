@@ -512,3 +512,142 @@ def test_normalize_measure_columns_resolves_source_column() -> None:
     fixed = normalize_measure_columns(mset, model)
     assert fixed.measures[0].column == "Annual Salary"
     assert fixed.measures[1].dimension_column == "Department"
+
+
+def test_gemini_client_strips_models_prefix_and_skips_thought_parts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "AIza-test-dummy")
+    monkeypatch.setenv("GEMINI_MODEL", "models/gemini-2.5-flash")
+    fake_payload = {
+        "candidates": [
+            {
+                "content": {
+                    "parts": [
+                        {"thought": True, "text": "thinking..."},
+                        {"text": '{"value": 123}'},
+                    ]
+                }
+            }
+        ],
+        "usageMetadata": {"promptTokenCount": 5, "candidatesTokenCount": 3},
+    }
+    with patch("csv_to_pbip.agents.llm_client.httpx.post") as mock_post:
+        mock_response = MagicMock(status_code=200)
+        mock_response.json.return_value = fake_payload
+        mock_post.return_value = mock_response
+        client = GeminiClient()
+        assert client.model == "gemini-2.5-flash"
+        resp = client.complete("sys", "usr", _DummySpec)
+        assert json.loads(resp.content) == {"value": 123}
+
+
+def test_normalize_model_spec_handles_measures_rename_date_fk_and_active_rels() -> None:
+    from csv_to_pbip.agents.model_agent import normalize_model_spec
+    from csv_to_pbip.specs.model import ColumnSpec, ModelSpec, RelationshipSpec, TableSpec
+
+    raw = ModelSpec(
+        model_name="Test",
+        source_path_default="data/test.csv",
+        tables=[
+            TableSpec(
+                name="Fact Orders",
+                table_kind="fact",
+                source_columns=["order_date", "ship_date", "region"],
+                columns=[
+                    ColumnSpec(name="Order Date", source_column="order_date", data_type="dateTime"),
+                    ColumnSpec(name="Ship Date", source_column="ship_date", data_type="dateTime"),
+                    ColumnSpec(name="RegionCode", source_column="region", data_type="string"),
+                ],
+            ),
+            TableSpec(
+                name="Dim Region",
+                table_kind="dimension",
+                source_columns=["region"],
+                columns=[ColumnSpec(name="Region", source_column="region", data_type="string", is_key=True)],
+            ),
+            TableSpec(name="Measures", table_kind="measures"),
+        ],
+        relationships=[
+            RelationshipSpec(
+                name="rel_order_date",
+                from_table="Fact Orders",
+                from_column="MissingDate",
+                to_table="Dim Date",
+                to_column="Date",
+                is_active=True,
+            ),
+            RelationshipSpec(
+                name="rel_ship_date",
+                from_table="Fact Orders",
+                from_column="Ship Date",
+                to_table="Dim Date",
+                to_column="Date",
+                is_active=True,
+            ),
+            RelationshipSpec(
+                name="rel_region",
+                from_table="Fact Orders",
+                from_column="Region",
+                to_table="Dim Region",
+                to_column="Region",
+                is_active=True,
+            ),
+        ],
+    )
+    fixed = normalize_model_spec(raw)
+    assert any(t.name == "_Measures" for t in fixed.tables)
+    assert not any(t.name == "Measures" for t in fixed.tables)
+    fact = next(t for t in fixed.tables if t.name == "Fact Orders")
+    assert "Date" not in {c.source_column for c in fact.columns}
+    date_rels = [r for r in fixed.relationships if r.to_table == "Dim Date"]
+    assert len(date_rels) == 2
+    assert date_rels[0].from_column == "Order Date"
+    assert sum(1 for r in date_rels if r.is_active) == 1
+    reg_rel = next(r for r in fixed.relationships if r.name == "rel_region")
+    assert reg_rel.from_column == "RegionCode"
+
+
+def test_normalize_measure_columns_table_case_and_date_col() -> None:
+    from csv_to_pbip.agents.dax_agent import normalize_measure_columns
+    from csv_to_pbip.specs.measures import MeasureDefinitionSpec, MeasureSetSpec
+    from csv_to_pbip.specs.model import ColumnSpec, ModelSpec, TableSpec
+
+    model = ModelSpec(
+        model_name="Test",
+        source_path_default="data.csv",
+        tables=[
+            TableSpec(
+                name="Fact Sales",
+                table_kind="fact",
+                columns=[ColumnSpec(name="Revenue", source_column="revenue", data_type="double")],
+            ),
+            TableSpec(
+                name="Dim Date",
+                table_kind="date",
+                is_date_table=True,
+                date_column="Date",
+                columns=[ColumnSpec(name="Date", source_column="Date", data_type="dateTime", is_key=True)],
+            ),
+        ],
+    )
+    mset = MeasureSetSpec(
+        measures=[
+            MeasureDefinitionSpec(
+                name="Total Revenue",
+                pattern="sum",
+                base_table="fact sales",
+                column="revenue",
+            ),
+            MeasureDefinitionSpec(
+                name="Revenue YTD",
+                pattern="ytd",
+                numerator_measure="Total Revenue",
+                date_column="order_date",
+            ),
+        ]
+    )
+    fixed = normalize_measure_columns(mset, model)
+    assert fixed.measures[0].base_table == "Fact Sales"
+    assert fixed.measures[0].column == "Revenue"
+    assert fixed.measures[1].date_column == "Date"

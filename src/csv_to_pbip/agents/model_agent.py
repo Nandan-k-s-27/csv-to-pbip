@@ -288,6 +288,11 @@ def build_deterministic_model_json(analysis: AnalysisSpec, profile: ProfileSpec)
             )
         )
 
+    date_rels_idx = [i for i, r in enumerate(relationships) if r.to_table == "Dim Date"]
+    if date_rels_idx and not any(relationships[i].is_active for i in date_rels_idx):
+        first_i = date_rels_idx[0]
+        relationships[first_i] = relationships[first_i].model_copy(update={"is_active": True})
+
     fact_table = TableSpec(
         name=fact_name,
         table_kind="fact",
@@ -313,7 +318,7 @@ def build_deterministic_model_json(analysis: AnalysisSpec, profile: ProfileSpec)
 
 
 def normalize_model_spec(spec: ModelSpec) -> ModelSpec:
-    """Ensure Dim Date matches m_query.py's fixed schema and _Measures exists."""
+    """Ensure Dim Date matches m_query.py, _Measures is canonical, and relationships are valid."""
     new_tables: list[TableSpec] = []
     date_table_names: set[str] = set()
     has_date_table = False
@@ -327,7 +332,13 @@ def normalize_model_spec(spec: ModelSpec) -> ModelSpec:
                 has_date_table = True
             continue
         if table.table_kind == "measures":
-            has_measures_table = True
+            if not has_measures_table:
+                has_measures_table = True
+                if table.name != "_Measures":
+                    new_tables.append(table.model_copy(update={"name": "_Measures"}))
+                else:
+                    new_tables.append(table)
+            continue
         new_tables.append(table)
 
     new_relationships: list[RelationshipSpec] = []
@@ -345,16 +356,20 @@ def normalize_model_spec(spec: ModelSpec) -> ModelSpec:
                 date_cols = [c for c in table.columns if c.data_type == "dateTime"]
                 if date_cols:
                     new_tables.append(_build_dim_date_table())
-                    new_relationships.append(
-                        RelationshipSpec(
-                            name=f"{table.name.replace(' ', '_')}_to_Dim_Date",
-                            from_table=table.name,
-                            from_column=date_cols[0].name,
-                            to_table="Dim Date",
-                            to_column="Date",
-                            is_active=True,
+                    if not any(
+                        r.from_table == table.name and r.to_table == "Dim Date"
+                        for r in new_relationships
+                    ):
+                        new_relationships.append(
+                            RelationshipSpec(
+                                name=f"{table.name.replace(' ', '_')}_to_Dim_Date",
+                                from_table=table.name,
+                                from_column=date_cols[0].name,
+                                to_table="Dim Date",
+                                to_column="Date",
+                                is_active=True,
+                            )
                         )
-                    )
                     break
 
     if not has_measures_table:
@@ -375,19 +390,30 @@ def normalize_model_spec(spec: ModelSpec) -> ModelSpec:
             )
         )
 
-    # Ensure every relationship's from_column exists on from_table (add missing FK columns)
+    # Ensure every relationship's from_column exists on from_table and never invent Dim Date's 'Date'
     tables_by_name = {t.name: t for t in new_tables}
+    repaired_relationships: list[RelationshipSpec] = []
     for rel in new_relationships:
         from_t = tables_by_name.get(rel.from_table)
         to_t = tables_by_name.get(rel.to_table)
         if from_t is None or to_t is None:
+            repaired_relationships.append(rel)
             continue
         from_col_names = {c.name for c in from_t.columns}
         if rel.from_column not in from_col_names:
+            if to_t.table_kind == "date":
+                # Match an existing dateTime column on from_t rather than inventing 'Date'
+                date_col = next((c for c in from_t.columns if c.data_type == "dateTime"), None)
+                if date_col is not None:
+                    rel = rel.model_copy(update={"from_column": date_col.name})
+                repaired_relationships.append(rel)
+                continue
             to_col = next((c for c in to_t.columns if c.name == rel.to_column), None)
             if to_col is not None:
-                existing_srcs = {c.source_column for c in from_t.columns}
-                if to_col.source_column not in existing_srcs:
+                existing_by_src = {c.source_column: c.name for c in from_t.columns}
+                if to_col.source_column in existing_by_src:
+                    rel = rel.model_copy(update={"from_column": existing_by_src[to_col.source_column]})
+                else:
                     from_t.columns.append(
                         ColumnSpec(
                             name=rel.from_column,
@@ -401,8 +427,21 @@ def normalize_model_spec(spec: ModelSpec) -> ModelSpec:
                     )
                     if to_col.source_column not in from_t.source_columns:
                         from_t.source_columns.append(to_col.source_column)
+        repaired_relationships.append(rel)
 
-    return spec.model_copy(update={"tables": new_tables, "relationships": new_relationships})
+    # Power BI allows at most one active relationship between any (from_table, to_table) pair
+    active_pairs: set[tuple[str, str]] = set()
+    final_relationships: list[RelationshipSpec] = []
+    for rel in repaired_relationships:
+        pair = (rel.from_table, rel.to_table)
+        if rel.is_active:
+            if pair in active_pairs:
+                rel = rel.model_copy(update={"is_active": False})
+            else:
+                active_pairs.add(pair)
+        final_relationships.append(rel)
+
+    return spec.model_copy(update={"tables": new_tables, "relationships": final_relationships})
 
 
 class ModelAgent(BaseAgent[ModelSpec]):

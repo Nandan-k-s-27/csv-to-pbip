@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 import polars as pl
@@ -36,6 +37,14 @@ INT_RE = re.compile(r"^-?\d+$")
 DECIMAL_RE = re.compile(r"^-?\d+\.\d+$")
 ZIP_RE = re.compile(r"^\d{5}(?:-\d{4})?$")
 BOOL_VALUES = {"true", "false", "yes", "no", "y", "n", "0", "1"}
+
+
+def _to_float(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float, Decimal)):
+        return float(value)
+    return None
 
 
 def _detect_date_format(values: list[str]) -> tuple[InferredType | None, str | None]:
@@ -197,20 +206,19 @@ def profile_dataframe(
             if series.dtype.is_numeric():
                 raw_min = non_null.min()
                 raw_max = non_null.max()
-                num_min = float(raw_min) if isinstance(raw_min, (int, float)) else None
-                num_max = float(raw_max) if isinstance(raw_max, (int, float)) else None
+                num_min = _to_float(raw_min)
+                num_max = _to_float(raw_max)
                 min_str = str(raw_min)
                 max_str = str(raw_max)
                 raw_mean = non_null.mean()
-                mean_val = (
-                    round(float(raw_mean), 4) if isinstance(raw_mean, (int, float)) else None
-                )
-                q25 = non_null.quantile(0.25)
-                q50 = non_null.quantile(0.50)
-                q75 = non_null.quantile(0.75)
-                p25_val = round(float(q25), 4) if isinstance(q25, (int, float)) else None
-                p50_val = round(float(q50), 4) if isinstance(q50, (int, float)) else None
-                p75_val = round(float(q75), 4) if isinstance(q75, (int, float)) else None
+                mean_f = _to_float(raw_mean)
+                mean_val = round(mean_f, 4) if mean_f is not None else None
+                q25 = _to_float(non_null.quantile(0.25))
+                q50 = _to_float(non_null.quantile(0.50))
+                q75 = _to_float(non_null.quantile(0.75))
+                p25_val = round(q25, 4) if q25 is not None else None
+                p50_val = round(q50, 4) if q50 is not None else None
+                p75_val = round(q75, 4) if q75 is not None else None
             elif series.dtype in (pl.Date,) or isinstance(series.dtype, pl.Datetime):
                 min_str = str(non_null.min())
                 max_str = str(non_null.max())
@@ -281,9 +289,15 @@ def profile_dataframe(
         head_df = df.head(500)
         cols = head_df.columns
         for i in range(len(cols)):
-            s1 = head_df.get_column(cols[i]).cast(pl.Utf8).fill_null("")
+            s1_raw = head_df.get_column(cols[i])
+            if s1_raw.null_count() == head_df.height:
+                continue
+            s1 = s1_raw.cast(pl.Utf8).fill_null("")
             for j in range(i + 1, len(cols)):
-                s2 = head_df.get_column(cols[j]).cast(pl.Utf8).fill_null("")
+                s2_raw = head_df.get_column(cols[j])
+                if s2_raw.null_count() == head_df.height:
+                    continue
+                s2 = s2_raw.cast(pl.Utf8).fill_null("")
                 raw_eq = (s1 == s2).mean()
                 eq_ratio = float(raw_eq) if isinstance(raw_eq, (int, float)) else 0.0
                 if eq_ratio >= 0.98:

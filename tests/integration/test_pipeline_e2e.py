@@ -50,3 +50,94 @@ def test_cli_generate_validate_and_profile(tmp_path: Path) -> None:
     assert val_data["schema_valid"] is True
     assert val_data["tmdl_valid"] is True
     assert val_data["integrity_valid"] is True
+
+
+def test_pipeline_accumulates_telemetry_across_retries(tmp_path: Path) -> None:
+    from pydantic import BaseModel
+
+    from csv_to_pbip.agents.analysis_agent import build_deterministic_analysis_json
+    from csv_to_pbip.agents.dax_agent import build_deterministic_measures_json
+    from csv_to_pbip.agents.llm_client import LLMResponse, compute_prompt_hash
+    from csv_to_pbip.agents.model_agent import build_deterministic_model_json
+    from csv_to_pbip.agents.report_agent import build_deterministic_report_json
+    from csv_to_pbip.pipeline import run_pipeline
+    from csv_to_pbip.specs.analysis import AnalysisSpec
+    from csv_to_pbip.specs.measures import MeasureSetSpec
+    from csv_to_pbip.specs.model import ModelSpec
+    from csv_to_pbip.specs.profile import ProfileSpec
+
+    csv_path = tmp_path / "sales.csv"
+    csv_path.write_text(
+        "order_id,order_date,region,revenue\n1,2026-01-01,East,100.0\n2,2026-01-02,West,200.0\n",
+        encoding="utf-8",
+    )
+
+    class _RetryingClient:
+        def __init__(self) -> None:
+            self.dax_calls = 0
+
+        def complete(
+            self,
+            system_prompt: str,
+            user_prompt: str,
+            schema: type[BaseModel],
+            agent_name: str = "agent",
+        ) -> LLMResponse:
+            h = compute_prompt_hash(system_prompt, user_prompt)
+            if agent_name == "analysis":
+                raw = user_prompt.split("PROFILE_JSON:\n", 1)[1].strip()
+                content = build_deterministic_analysis_json(ProfileSpec.model_validate_json(raw))
+            elif agent_name == "model":
+                a_raw = user_prompt.split("ANALYSIS_JSON:\n", 1)[1].split("\n\nPROFILE_JSON:\n", 1)[0]
+                p_raw = user_prompt.split("\n\nPROFILE_JSON:\n", 1)[1]
+                content = build_deterministic_model_json(
+                    AnalysisSpec.model_validate_json(a_raw.strip()),
+                    ProfileSpec.model_validate_json(p_raw.strip()),
+                )
+            elif agent_name == "dax":
+                self.dax_calls += 1
+                a_raw = user_prompt.split("ANALYSIS_JSON:\n", 1)[1].split("\n\nMODEL_JSON:\n", 1)[0]
+                m_raw = user_prompt.split("\n\nMODEL_JSON:\n", 1)[1]
+                analysis = AnalysisSpec.model_validate_json(a_raw.strip())
+                model = ModelSpec.model_validate_json(m_raw.strip())
+                if self.dax_calls == 1:
+                    # Force a lint failure so pipeline retries DAX stage once
+                    content = json.dumps(
+                        {
+                            "measures": [
+                                {
+                                    "name": "Bad Measure",
+                                    "pattern": "sum",
+                                    "table": "_Measures",
+                                    "base_table": "MissingTable",
+                                    "column": "revenue",
+                                }
+                            ]
+                        }
+                    )
+                else:
+                    content = build_deterministic_measures_json(analysis, model)
+            else:
+                a_raw = user_prompt.split("ANALYSIS_JSON:\n", 1)[1].split("\n\nMODEL_JSON:\n", 1)[0]
+                m_raw = user_prompt.split("\n\nMODEL_JSON:\n", 1)[1].split("\n\nMEASURES_JSON:\n", 1)[0]
+                ms_raw = user_prompt.split("\n\nMEASURES_JSON:\n", 1)[1]
+                content = build_deterministic_report_json(
+                    AnalysisSpec.model_validate_json(a_raw.strip()),
+                    ModelSpec.model_validate_json(m_raw.strip()),
+                    MeasureSetSpec.model_validate_json(ms_raw.strip()),
+                )
+            return LLMResponse(
+                content=content,
+                input_tokens=10,
+                output_tokens=20,
+                cost_usd=0.01,
+                model="test-retry",
+                prompt_hash=h,
+            )
+
+    manifest = run_pipeline(csv_path, tmp_path / "out", llm_client=_RetryingClient())
+    assert manifest.stages["dax"].attempts == 2
+    assert manifest.stages["dax"].input_tokens == 20
+    assert manifest.stages["dax"].output_tokens == 40
+    assert manifest.stages["dax"].cost_usd == 0.02
+    assert len(manifest.stages["dax"].prompt_hashes) == 2

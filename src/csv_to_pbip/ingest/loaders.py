@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import io
 from pathlib import Path
 from typing import Any
 
@@ -59,16 +60,30 @@ def load_dataset(path: Path, max_rows: int | None = None) -> tuple[pl.DataFrame,
     if suffix in {".csv", ".tsv", ".txt"}:
         encoding = sniff_encoding(path)
         delimiter = sniff_delimiter(path, encoding)
-        polars_encoding = "utf8" if encoding in {"utf-8", "utf-8-sig"} else "utf8-lossy"
-        df = pl.read_csv(
-            path,
-            separator=delimiter,
-            encoding=polars_encoding,
-            infer_schema_length=10000,
-            n_rows=max_rows,
-            try_parse_dates=True,
-            ignore_errors=True,
-        )
+        if encoding == "utf-8":
+            df = pl.read_csv(
+                path,
+                separator=delimiter,
+                encoding="utf8",
+                infer_schema_length=10000,
+                n_rows=max_rows,
+                try_parse_dates=True,
+                ignore_errors=True,
+            )
+        else:
+            # Decode non-UTF-8 (cp1252, latin-1) and strip UTF-8 BOM before passing to Polars
+            decoded = path.read_bytes().decode(encoding, errors="replace")
+            if encoding == "utf-8-sig":
+                decoded = decoded.lstrip("\ufeff")
+            df = pl.read_csv(
+                io.BytesIO(decoded.encode("utf-8")),
+                separator=delimiter,
+                encoding="utf8",
+                infer_schema_length=10000,
+                n_rows=max_rows,
+                try_parse_dates=True,
+                ignore_errors=True,
+            )
         return df, {"format": suffix.lstrip("."), "encoding": encoding, "delimiter": delimiter}
 
     raise ValueError(f"Unsupported file format: {path.suffix}. Expected .csv, .tsv, or .parquet.")

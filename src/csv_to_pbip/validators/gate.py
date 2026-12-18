@@ -13,7 +13,7 @@ from csv_to_pbip.validators.dax_patterns_lint import lint_compiled_measures
 from csv_to_pbip.validators.integrity import validate_pbip_integrity
 from csv_to_pbip.validators.json_schema import validate_pbip_json_schemas
 from csv_to_pbip.validators.layout_check import validate_report_layout
-from csv_to_pbip.validators.tmdl_check import parse_and_validate_tmdl
+from csv_to_pbip.validators.tmdl_check import TmdlParseResult, parse_and_validate_tmdl
 
 
 class ValidationReport(BaseModel):
@@ -45,8 +45,9 @@ def validate_pbip_project(
     if not schema_res.passed:
         errors.extend(schema_res.errors)
 
-    sm_dirs = list(pbip_dir.glob("*.SemanticModel"))
+    sm_dirs = sorted(pbip_dir.glob("*.SemanticModel"))
     tmdl_valid = False
+    tmdl_res: TmdlParseResult | None = None
     if sm_dirs:
         tmdl_res = parse_and_validate_tmdl(sm_dirs[0], expected_model=model_spec)
         tmdl_valid = tmdl_res.passed
@@ -55,7 +56,7 @@ def validate_pbip_project(
     else:
         errors.append("Missing *.SemanticModel directory")
 
-    integrity_res = validate_pbip_integrity(pbip_dir)
+    integrity_res = validate_pbip_integrity(pbip_dir, tmdl_result=tmdl_res)
     if not integrity_res.passed:
         errors.extend(integrity_res.errors)
 

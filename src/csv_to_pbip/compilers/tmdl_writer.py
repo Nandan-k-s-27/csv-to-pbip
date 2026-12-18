@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import uuid
 from pathlib import Path
@@ -18,12 +19,28 @@ DEFINITION_PBISM_SCHEMA = (
 )
 
 
+_SAFE_TMDL_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_UNSAFE_FILENAME_RE = re.compile(r'[<>:"/\\|?*]+')
+
+
 def _quote_tmdl_name(name: str) -> str:
-    """Quote a TMDL object name in single quotes if it contains spaces or special chars."""
-    if any(ch in name for ch in (" ", "-", ".", "/", "(", ")")):
+    """Quote a TMDL object name in single quotes if it is not a simple identifier."""
+    if not _SAFE_TMDL_IDENT_RE.fullmatch(name):
         escaped = name.replace("'", "''")
         return f"'{escaped}'"
     return name
+
+
+def _single_line(text: str) -> str:
+    return " ".join(text.splitlines()).strip()
+
+
+def _indent_dax(expr: str) -> str:
+    return "\n\t\t".join(expr.splitlines())
+
+
+def _safe_filename(name: str) -> str:
+    return _UNSAFE_FILENAME_RE.sub("_", name).strip() or "table"
 
 
 def _stable_guid(seed: str) -> str:
@@ -53,18 +70,18 @@ RELATIONSHIPS_TMDL_TMPL = """{% for rel in relationships %}relationship {{ quote
 
 {% endfor %}"""
 
-TABLE_TMDL_TMPL = """{% if table.description %}/// {{ table.description }}
+TABLE_TMDL_TMPL = """{% if table.description %}/// {{ single_line(table.description) }}
 {% endif %}table {{ quote_name(table.name) }}
 \tlineageTag: {{ stable_guid("table:" + table.name) }}
 {% if table.is_date_table %}\tdataCategory: Time
 {% endif %}
-{% for m in measures %}{% if m.description %}\t/// {{ m.description }}
-{% endif %}\tmeasure {{ quote_name(m.name) }} = {{ m.dax }}
-\t\tformatString: {{ m.format_string }}
-\t\tdisplayFolder: {{ m.display_folder }}
-\t\tlineageTag: {{ stable_guid("measure:" + table.name + ":" + m.name) }}
+{% for m in measures %}{% if m.description %}\t/// {{ single_line(m.description) }}
+{% endif %}\tmeasure {{ quote_name(m.name) }} = {{ indent_dax(m.dax) }}
+{% if m.format_string %}\t\tformatString: {{ m.format_string }}
+{% endif %}{% if m.display_folder %}\t\tdisplayFolder: {{ m.display_folder }}
+{% endif %}\t\tlineageTag: {{ stable_guid("measure:" + table.name + ":" + m.name) }}
 
-{% endfor %}{% for col in table.columns %}{% if col.description %}\t/// {{ col.description }}
+{% endfor %}{% for col in table.columns %}{% if col.description %}\t/// {{ single_line(col.description) }}
 {% endif %}\tcolumn {{ quote_name(col.name) }}
 \t\tdataType: {{ col.data_type }}
 {% if col.is_key %}\t\tisKey
@@ -73,7 +90,7 @@ TABLE_TMDL_TMPL = """{% if table.description %}/// {{ table.description }}
 {% if col.format_string %}\t\tformatString: {{ col.format_string }}
 {% endif %}{% if col.data_category %}\t\tdataCategory: {{ col.data_category }}
 {% endif %}{% if col.sort_by_column %}\t\tsortByColumn: {{ quote_name(col.sort_by_column) }}
-{% endif %}\t\tsourceColumn: {{ col.source_column }}
+{% endif %}\t\tsourceColumn: {{ quote_name(col.source_column) }}
 \t\tlineageTag: {{ stable_guid("col:" + table.name + ":" + col.name) }}
 
 {% endfor %}{% for h in table.hierarchies %}\thierarchy {{ quote_name(h.name) }}
@@ -94,6 +111,8 @@ def _render(template_src: str, **ctx: object) -> str:
     env = Environment(undefined=StrictUndefined, keep_trailing_newline=True)
     env.globals["quote_name"] = _quote_tmdl_name
     env.globals["stable_guid"] = _stable_guid
+    env.globals["single_line"] = _single_line
+    env.globals["indent_dax"] = _indent_dax
     return env.from_string(template_src).render(**ctx)
 
 
@@ -164,7 +183,7 @@ def compile_semantic_model(
 
     for table in model_spec.tables:
         m_lines = build_table_m_partition(table, source_format=source_format).splitlines()
-        t_path = tables_dir / f"{table.name}.tmdl"
+        t_path = tables_dir / f"{_safe_filename(table.name)}.tmdl"
         t_path.write_text(
             _render(
                 TABLE_TMDL_TMPL,

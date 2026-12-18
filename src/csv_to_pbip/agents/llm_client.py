@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import time
 from collections.abc import Callable
@@ -50,6 +51,41 @@ class LLMClient(Protocol):
 
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 TRANSIENT_HTTP_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+logger = logging.getLogger(__name__)
+
+
+def _retry_delay_seconds(response: httpx.Response | None, attempt: int) -> float:
+    """Compute retry backoff, honoring numeric Retry-After headers when present."""
+    if response is not None:
+        raw = response.headers.get("Retry-After", "")
+        if isinstance(raw, str):
+            cleaned = raw.strip()
+            if cleaned.isdigit():
+                return min(float(int(cleaned)), 30.0)
+    return float(2**attempt)
+
+
+def _extract_gemini_text(data: dict[str, Any]) -> str:
+    """Extract the non-thought text payload from a Gemini generateContent response."""
+    candidates = data.get("candidates", [])
+    if not isinstance(candidates, list) or not candidates:
+        block_reason = data.get("promptFeedback", {}).get("blockReason")
+        if block_reason:
+            logger.warning("Gemini returned no candidates (blockReason=%s)", block_reason)
+        return ""
+    first = candidates[0] if isinstance(candidates[0], dict) else {}
+    finish_reason = first.get("finishReason")
+    if finish_reason == "MAX_TOKENS":
+        logger.warning("Gemini response truncated due to MAX_TOKENS")
+    content = first.get("content", {})
+    parts = content.get("parts", []) if isinstance(content, dict) else []
+    if not isinstance(parts, list):
+        return ""
+    return "".join(
+        str(part["text"])
+        for part in parts
+        if isinstance(part, dict) and not part.get("thought", False) and "text" in part
+    )
 
 
 class GeminiClient:
@@ -63,13 +99,14 @@ class GeminiClient:
         timeout: float = 120.0,
         max_http_retries: int = 3,
     ) -> None:
-        resolved_key = api_key or os.environ.get("GEMINI_API_KEY", "")
+        resolved_key = (api_key or os.environ.get("GEMINI_API_KEY", "")).strip()
         if not resolved_key:
             raise ValueError(
                 "GEMINI_API_KEY is not set. Export it in your environment or pass --mock."
             )
         self._api_key = resolved_key
-        self.model = model or os.environ.get("GEMINI_MODEL", "") or DEFAULT_GEMINI_MODEL
+        raw_model = (model or os.environ.get("GEMINI_MODEL", "") or DEFAULT_GEMINI_MODEL).strip()
+        self.model = raw_model.removeprefix("models/")
         self.max_tokens = max_tokens
         self.timeout = timeout
         self.max_http_retries = max_http_retries
@@ -114,21 +151,14 @@ class GeminiClient:
                 response.status_code in TRANSIENT_HTTP_STATUS_CODES
                 and attempt < self.max_http_retries
             ):
-                time.sleep(float(2**attempt))
+                time.sleep(_retry_delay_seconds(response, attempt))
                 continue
             response.raise_for_status()
             break
 
         assert response is not None
         data: dict[str, Any] = response.json()
-
-        raw_text = ""
-        candidates = data.get("candidates", [])
-        if isinstance(candidates, list) and candidates:
-            content = candidates[0].get("content", {})
-            parts = content.get("parts", []) if isinstance(content, dict) else []
-            if isinstance(parts, list) and parts:
-                raw_text = str(parts[0].get("text", ""))
+        raw_text = _extract_gemini_text(data)
 
         usage = data.get("usageMetadata", {})
         in_tok = int(usage.get("promptTokenCount", 0)) if isinstance(usage, dict) else 0

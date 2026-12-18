@@ -8,7 +8,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from csv_to_pbip.agents import AnalysisAgent, MockClient
+from csv_to_pbip.agents import AnalysisAgent, GeminiClient, LLMClient, MockClient
+from csv_to_pbip.cli import _load_dotenv
 from csv_to_pbip.ingest import load_dataset, profile_dataframe
 from csv_to_pbip.pipeline import run_pipeline
 
@@ -32,10 +33,11 @@ def run_evals(mock: bool = True) -> dict[str, Any]:
             else {}
         )
 
-        # Evaluate column role accuracy
+        # Evaluate column role accuracy using the requested mode
         df, _ = load_dataset(csv_path)
         prof = profile_dataframe(df, dataset_name=name, source_path=str(csv_path))
-        analysis = AnalysisAgent(MockClient()).run(prof).spec
+        eval_client: LLMClient = MockClient() if mock else GeminiClient()
+        analysis = AnalysisAgent(eval_client).run(prof).spec
         pred_roles = {c.name: c.role for c in analysis.columns}
         matched = sum(1 for col, role in labels.items() if pred_roles.get(col) == role)
         role_acc = round((matched / len(labels)) * 100.0, 1) if labels else 0.0
@@ -93,6 +95,7 @@ def run_evals(mock: bool = True) -> dict[str, Any]:
 
 
 def main() -> None:
+    _load_dotenv()
     parser = argparse.ArgumentParser(description="Run csv-to-pbip eval suite.")
     parser.add_argument("--real", action="store_true", help="Use real Gemini API instead of mock.")
     args = parser.parse_args()

@@ -22,6 +22,9 @@ class TmdlParseResult(BaseModel):
     errors: list[str] = Field(default_factory=list)
 
 
+_VALID_TMDL_DATA_TYPES = frozenset({"int64", "double", "decimal", "string", "boolean", "dateTime"})
+
+
 def _unquote(raw: str) -> str:
     s = raw.strip()
     if s.startswith("'") and s.endswith("'") and len(s) >= 2:
@@ -43,6 +46,18 @@ def parse_and_validate_tmdl(
         for req in ("database.tmdl", "model.tmdl", "expressions.tmdl")
         if not (defn_dir / req).is_file()
     ]
+
+    # Check database.tmdl quoting (unquoted names with spaces crash Power BI Desktop)
+    db_path = defn_dir / "database.tmdl"
+    if db_path.is_file():
+        first_line = next(
+            (ln for ln in db_path.read_text(encoding="utf-8").splitlines() if ln.strip()),
+            "",
+        )
+        if first_line.startswith("database "):
+            raw_db = first_line[len("database ") :].strip()
+            if not (raw_db.startswith("'") and raw_db.endswith("'")) and " " in raw_db:
+                errors.append(f"database.tmdl: unquoted database name with spaces '{raw_db}'")
 
     # Check expressions.tmdl for SourcePath parameter
     has_source_path = False
@@ -75,6 +90,8 @@ def parse_and_validate_tmdl(
             content = tmdl_file.read_text(encoding="utf-8")
             lines = content.splitlines()
             current_table: str | None = None
+            current_col: str | None = None
+            key_cols_in_table: list[str] = []
             for idx, line in enumerate(lines, start=1):
                 if not line.strip() or line.lstrip().startswith("///"):
                     continue
@@ -83,43 +100,93 @@ def parse_and_validate_tmdl(
                     errors.append(f"{tmdl_file.name}:{idx}: leading spaces instead of tabs")
                 if line.startswith("table "):
                     current_table = _unquote(line[len("table ") :])
+                    current_col = None
+                    if current_table in tables_found:
+                        errors.append(f"{tmdl_file.name}:{idx}: duplicate table '{current_table}'")
                     tables_found.append(current_table)
                     columns_by_table.setdefault(current_table, [])
                     measures_by_table.setdefault(current_table, [])
                 elif line.startswith("\tcolumn ") and current_table is not None:
                     col_name = _unquote(line[len("\tcolumn ") :])
+                    current_col = col_name
+                    if col_name in columns_by_table[current_table]:
+                        errors.append(
+                            f"{tmdl_file.name}:{idx}: duplicate column '{col_name}' in '{current_table}'"
+                        )
                     columns_by_table[current_table].append(col_name)
                 elif line.startswith("\tmeasure ") and current_table is not None:
+                    current_col = None
                     m_part = line[len("\tmeasure ") :].split("=", 1)[0]
                     measures_by_table[current_table].append(_unquote(m_part))
+                elif line.startswith("\t\tdataType:") and current_table is not None and current_col is not None:
+                    dt_val = line.split(":", 1)[1].strip()
+                    if dt_val not in _VALID_TMDL_DATA_TYPES:
+                        errors.append(
+                            f"{tmdl_file.name}:{idx}: invalid TMDL dataType '{dt_val}' on "
+                            f"'{current_table}[{current_col}]'"
+                        )
+                elif line.strip() == "isKey" and current_table is not None and current_col is not None:
+                    key_cols_in_table.append(current_col)
 
+            if current_table is not None and len(key_cols_in_table) > 1:
+                errors.append(
+                    f"{tmdl_file.name}: table '{current_table}' has multiple isKey columns "
+                    f"{key_cols_in_table}; Power BI allows at most 1"
+                )
             if current_table is None:
                 errors.append(f"{tmdl_file.name}: no 'table' declaration found")
 
     errors.extend(f"model.tmdl references missing table: {rt}" for rt in ref_tables if rt not in tables_found)
 
-    # Parse relationships.tmdl and verify fromColumn / toColumn exist
+    # Parse relationships.tmdl and verify fromColumn / toColumn exist + active uniqueness
     relationships_found: list[str] = []
     rel_path = defn_dir / "relationships.tmdl"
     if rel_path.is_file():
         current_rel = ""
+        rel_from_tbl = ""
+        rel_to_tbl = ""
+        rel_is_active = True
+        active_pairs: set[tuple[str, str]] = set()
+
+        def _flush_rel() -> None:
+            if current_rel and rel_is_active and rel_from_tbl and rel_to_tbl:
+                pair = (rel_from_tbl, rel_to_tbl)
+                if pair in active_pairs:
+                    errors.append(
+                        f"Relationship '{current_rel}': multiple active relationships between "
+                        f"'{rel_from_tbl}' and '{rel_to_tbl}'"
+                    )
+                active_pairs.add(pair)
+
         for raw_line in rel_path.read_text(encoding="utf-8").splitlines():
             line = raw_line.strip()
             if line.startswith("relationship "):
+                _flush_rel()
                 current_rel = _unquote(line[len("relationship ") :])
+                rel_from_tbl = ""
+                rel_to_tbl = ""
+                rel_is_active = True
                 relationships_found.append(current_rel)
+            elif line.startswith("isActive:"):
+                rel_is_active = line.split(":", 1)[1].strip().lower() != "false"
             elif line.startswith(("fromColumn:", "toColumn:")):
+                is_from = line.startswith("fromColumn:")
                 ref = line.split(":", 1)[1].strip()
                 if "." in ref:
                     tbl_part, col_part = ref.rsplit(".", 1)
                     tbl = _unquote(tbl_part)
                     col = _unquote(col_part)
+                    if is_from:
+                        rel_from_tbl = tbl
+                    else:
+                        rel_to_tbl = tbl
                     if tbl not in columns_by_table:
                         errors.append(f"Relationship '{current_rel}' references missing table '{tbl}'")
                     elif col not in columns_by_table[tbl]:
                         errors.append(
                             f"Relationship '{current_rel}' references missing column '{tbl}.{col}'"
                         )
+        _flush_rel()
 
     # Round-trip comparison against ModelSpec
     if expected_model is not None:
@@ -135,9 +202,11 @@ def parse_and_validate_tmdl(
                     f"Table '{t.name}' columns mismatch: missing={sorted(exp_cols - got_cols)}, extra={sorted(got_cols - exp_cols)}"
                 )
         exp_rels = {r.name for r in expected_model.relationships}
-        if exp_rels != set(relationships_found):
+        got_rels = set(relationships_found)
+        if exp_rels != got_rels:
             errors.append(
-                f"Relationships mismatch: missing={sorted(exp_rels - set(relationships_found))}"
+                f"Relationships mismatch: missing={sorted(exp_rels - got_rels)}, "
+                f"extra={sorted(got_rels - exp_rels)}"
             )
 
     return TmdlParseResult(

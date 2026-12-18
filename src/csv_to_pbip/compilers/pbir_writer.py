@@ -83,8 +83,8 @@ def _build_visual_json(visual: VisualSpec, z_index: int, tab_order: int) -> dict
         bucket = query_state.setdefault(norm_role, {"projections": []})
         bucket["projections"].append(_build_projection(b))
 
-    escaped_title = visual.title.replace("'", "''")
-    escaped_alt = (visual.alt_text or visual.title).replace("'", "''")
+    escaped_title = " ".join(visual.title.splitlines()).replace("'", "''")
+    escaped_alt = " ".join((visual.alt_text or visual.title).splitlines()).replace("'", "''")
 
     return {
         "$schema": SCHEMA_VISUAL,

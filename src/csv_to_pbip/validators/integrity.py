@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from csv_to_pbip.validators.tmdl_check import parse_and_validate_tmdl
+from csv_to_pbip.validators.tmdl_check import TmdlParseResult, parse_and_validate_tmdl
 
 
 class IntegrityResult(BaseModel):
@@ -19,11 +19,14 @@ class IntegrityResult(BaseModel):
     errors: list[str] = Field(default_factory=list)
 
 
-def validate_pbip_integrity(pbip_dir: Path) -> IntegrityResult:
+def validate_pbip_integrity(
+    pbip_dir: Path,
+    tmdl_result: TmdlParseResult | None = None,
+) -> IntegrityResult:
     """Verify every PBIR visual field resolves to a real TMDL table/column/measure."""
     errors: list[str] = []
-    sm_dirs = list(pbip_dir.glob("*.SemanticModel"))
-    rep_dirs = list(pbip_dir.glob("*.Report"))
+    sm_dirs = sorted(pbip_dir.glob("*.SemanticModel"))
+    rep_dirs = sorted(pbip_dir.glob("*.Report"))
 
     if not sm_dirs:
         return IntegrityResult(passed=False, errors=["No *.SemanticModel folder found."])
@@ -43,8 +46,8 @@ def validate_pbip_integrity(pbip_dir: Path) -> IntegrityResult:
             if not target.is_dir():
                 errors.append(f"definition.pbir points to missing SemanticModel: {by_path}")
 
-    tmdl_res = parse_and_validate_tmdl(sm_dir)
-    if not tmdl_res.passed:
+    tmdl_res = tmdl_result if tmdl_result is not None else parse_and_validate_tmdl(sm_dir)
+    if tmdl_result is None and not tmdl_res.passed:
         errors.extend(tmdl_res.errors)
 
     # Check duplicate page IDs and visual IDs; verify every visual field binding

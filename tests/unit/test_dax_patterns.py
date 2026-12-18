@@ -128,3 +128,45 @@ def test_dax_agent_end_to_end_mock() -> None:
     assert "Total Records" in names
     assert "Avg Resolution Hours" in names
     assert "% Closed Within 48h SLA" in names
+
+
+def test_time_intel_patterns_use_valid_datesbetween_and_guard_blank() -> None:
+    py = compile_measure(
+        MeasureDefinitionSpec(name="Rev PY", pattern="prior_year", numerator_measure="Total Revenue")
+    )
+    yoy = compile_measure(
+        MeasureDefinitionSpec(name="Rev YoY %", pattern="yoy_pct", numerator_measure="Total Revenue")
+    )
+    r12 = compile_measure(
+        MeasureDefinitionSpec(name="Rev R12M", pattern="rolling_12m", numerator_measure="Total Revenue")
+    )
+    assert "TOTALYTD([Total Revenue], SAMEPERIODLASTYEAR" not in py
+    assert "TOTALYTD([Total Revenue], SAMEPERIODLASTYEAR" not in yoy
+    assert "DATESBETWEEN" in py and "ISBLANK(_LatestDate)" in py
+    assert "DATESBETWEEN" in yoy and "ISBLANK(_LatestDate)" in yoy
+    assert "ISFILTERED('Dim Date')" in r12
+
+
+def test_dax_linter_detects_cycles_and_ignores_string_literals() -> None:
+    model = _mini_model()
+    ok = [
+        (
+            MeasureDefinitionSpec(name="Label", pattern="custom_dax", custom_expression='"[NotAMeasure]"'),
+            '"[NotAMeasure]"',
+        )
+    ]
+    assert lint_compiled_measures(ok, model, allow_custom_dax=True).passed
+
+    cyclic = [
+        (
+            MeasureDefinitionSpec(name="M1", pattern="ratio", numerator_measure="M2", denominator_measure="M2"),
+            "DIVIDE([M2], [M2], 0)",
+        ),
+        (
+            MeasureDefinitionSpec(name="M2", pattern="ratio", numerator_measure="M1", denominator_measure="M1"),
+            "DIVIDE([M1], [M1], 0)",
+        ),
+    ]
+    res = lint_compiled_measures(cyclic, model)
+    assert not res.passed
+    assert any("circular measure dependency" in e for e in res.errors)

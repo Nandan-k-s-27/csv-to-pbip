@@ -65,7 +65,8 @@ class RunManifest(BaseModel):
 
 
 def _sanitize_project_name(raw: str) -> str:
-    parts = [p for p in raw.replace("-", "_").split("_") if p]
+    cleaned = "".join(ch if (ch.isalnum() or ch in ("-", "_")) else "_" for ch in raw)
+    parts = [p for p in cleaned.replace("-", "_").split("_") if p]
     return "".join(p.capitalize() for p in parts) or "Project"
 
 
@@ -160,6 +161,10 @@ def run_pipeline(
     dax_agent = DaxAgent(client)
     dax_res = dax_agent.run(analysis, model_spec)
     dax_attempts = dax_res.attempts
+    dax_in_tok = dax_res.total_input_tokens
+    dax_out_tok = dax_res.total_output_tokens
+    dax_cost = dax_res.total_cost_usd
+    dax_hashes = list(dax_res.prompt_hashes)
     compiled_measures: list[tuple[Any, str]] = []
     dax_errors: list[str] = []
     valid_cols_summary = {t.name: [c.name for c in t.columns] for t in model_spec.tables}
@@ -189,16 +194,20 @@ def run_pipeline(
             f"MODEL_JSON:\n{model_spec.model_dump_json()}"
         )
         dax_attempts += dax_res.attempts
+        dax_in_tok += dax_res.total_input_tokens
+        dax_out_tok += dax_res.total_output_tokens
+        dax_cost += dax_res.total_cost_usd
+        dax_hashes.extend(dax_res.prompt_hashes)
     if dax_errors:
         raise ValueError(f"DAX compilation/linting failed after retries: {dax_errors}")
 
     stages["dax"] = StageTelemetry(
         attempts=dax_attempts,
-        input_tokens=dax_res.total_input_tokens,
-        output_tokens=dax_res.total_output_tokens,
-        cost_usd=dax_res.total_cost_usd,
+        input_tokens=dax_in_tok,
+        output_tokens=dax_out_tok,
+        cost_usd=round(dax_cost, 6),
         prompt_version=dax_res.prompt_version,
-        prompt_hashes=dax_res.prompt_hashes,
+        prompt_hashes=dax_hashes,
         duration_ms=round((time.perf_counter() - t0) * 1000, 2),
     )
 
@@ -210,6 +219,10 @@ def run_pipeline(
     binding_res = validate_report_bindings(rep_res.spec, model_spec, dax_res.spec)
     rep_errors = [*layout_res.errors, *binding_res.errors]
     rep_attempts = rep_res.attempts
+    rep_in_tok = rep_res.total_input_tokens
+    rep_out_tok = rep_res.total_output_tokens
+    rep_cost = rep_res.total_cost_usd
+    rep_hashes = list(rep_res.prompt_hashes)
     for _retry in range(3):
         if not rep_errors:
             break
@@ -224,16 +237,20 @@ def run_pipeline(
         binding_res = validate_report_bindings(rep_res.spec, model_spec, dax_res.spec)
         rep_errors = [*layout_res.errors, *binding_res.errors]
         rep_attempts += rep_res.attempts
+        rep_in_tok += rep_res.total_input_tokens
+        rep_out_tok += rep_res.total_output_tokens
+        rep_cost += rep_res.total_cost_usd
+        rep_hashes.extend(rep_res.prompt_hashes)
     if rep_errors:
         raise ValueError(f"Report validation failed after retries: {rep_errors}")
 
     stages["report"] = StageTelemetry(
         attempts=rep_attempts,
-        input_tokens=rep_res.total_input_tokens,
-        output_tokens=rep_res.total_output_tokens,
-        cost_usd=rep_res.total_cost_usd,
+        input_tokens=rep_in_tok,
+        output_tokens=rep_out_tok,
+        cost_usd=round(rep_cost, 6),
         prompt_version=rep_res.prompt_version,
-        prompt_hashes=rep_res.prompt_hashes,
+        prompt_hashes=rep_hashes,
         duration_ms=round((time.perf_counter() - t0) * 1000, 2),
     )
 

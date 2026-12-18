@@ -11,6 +11,12 @@ from csv_to_pbip.specs.model import ModelSpec
 
 TABLE_COL_RE = re.compile(r"(?:'([^']+)'|([A-Za-z_][A-Za-z0-9_]*))\[([^\]]+)\]")
 MEASURE_REF_RE = re.compile(r"(?<![A-Za-z0-9_'])\[([^\]]+)\]")
+STRING_LITERAL_RE = re.compile(r'"(?:""|[^"])*"')
+
+
+def _strip_string_literals(expr: str) -> str:
+    """Remove double-quoted DAX string literals so regex checks ignore literal contents."""
+    return STRING_LITERAL_RE.sub('""', expr)
 
 
 class DaxLintResult(BaseModel):
@@ -66,6 +72,7 @@ def lint_compiled_measures(
     table_cols: dict[str, set[str]] = {
         t.name: {c.name for c in t.columns} for t in model.tables
     }
+    deps: dict[str, list[str]] = {}
     passed_count = 0
 
     for spec, dax in compiled:
@@ -90,8 +97,10 @@ def lint_compiled_measures(
         if _has_raw_division(dax):
             m_errors.append(f"Measure '{spec.name}': raw '/' operator forbidden; use DIVIDE()")
 
+        dax_no_strings = _strip_string_literals(dax)
+
         # 5. Table[Column] reference resolution
-        for match in TABLE_COL_RE.finditer(dax):
+        for match in TABLE_COL_RE.finditer(dax_no_strings):
             t_name = (match.group(1) or match.group(2)).replace("''", "'")
             c_name = match.group(3)
             if t_name not in table_cols:
@@ -100,14 +109,38 @@ def lint_compiled_measures(
                 m_errors.append(f"Measure '{spec.name}': unknown column '{t_name}[{c_name}]'")
 
         # 6. [Measure] reference resolution
-        for match in MEASURE_REF_RE.finditer(dax):
+        refs: list[str] = []
+        for match in MEASURE_REF_RE.finditer(dax_no_strings):
             ref_m = match.group(1)
+            refs.append(ref_m)
             if ref_m not in measure_names:
                 m_errors.append(f"Measure '{spec.name}': unknown measure reference '[{ref_m}]'")
+        deps[spec.name] = [r for r in refs if r in measure_names]
 
         if not m_errors:
             passed_count += 1
         errors.extend(m_errors)
+
+    # 7. Circular measure reference check
+    visiting: set[str] = set()
+    visited: set[str] = set()
+    cycle_errors: set[str] = set()
+
+    def _dfs(node: str) -> None:
+        if node in visiting:
+            cycle_errors.add(f"Measure '{node}': circular measure dependency detected")
+            return
+        if node in visited:
+            return
+        visiting.add(node)
+        for nxt in deps.get(node, ()):
+            _dfs(nxt)
+        visiting.remove(node)
+        visited.add(node)
+
+    for m_name in deps:
+        _dfs(m_name)
+    errors.extend(sorted(cycle_errors))
 
     return DaxLintResult(
         passed=len(errors) == 0,

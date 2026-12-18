@@ -99,3 +99,65 @@ def test_model_agent_and_tmdl_roundtrip(tmp_path: Path) -> None:
     res = parse_and_validate_tmdl(sm_dir, expected_model=model_spec)
     assert res.passed, res.errors
     assert res.has_source_path_param is True
+
+
+def test_tmdl_validator_catches_power_bi_format_errors(tmp_path: Path) -> None:
+    defn = tmp_path / "Bad.SemanticModel" / "definition"
+    tables = defn / "tables"
+    tables.mkdir(parents=True)
+    (defn / "database.tmdl").write_text("database Retail Sales Model\n\tcompatibilityLevel: 1567\n", encoding="utf-8")
+    (defn / "model.tmdl").write_text("model Model\n\tculture: en-US\n\nref table Fact\nref table Dim\n", encoding="utf-8")
+    (defn / "expressions.tmdl").write_text('expression SourcePath = "a.csv"\n', encoding="utf-8")
+    (tables / "Fact.tmdl").write_text(
+        "table Fact\n\tcolumn A\n\t\tdataType: date\n\t\tisKey\n\tcolumn B\n\t\tdataType: int64\n\t\tisKey\n",
+        encoding="utf-8",
+    )
+    (tables / "Dim.tmdl").write_text(
+        "table Dim\n\tcolumn K\n\t\tdataType: string\n\t\tisKey\n",
+        encoding="utf-8",
+    )
+    (defn / "relationships.tmdl").write_text(
+        "relationship r1\n\tfromColumn: Fact.A\n\ttoColumn: Dim.K\n\n"
+        "relationship r2\n\tfromColumn: Fact.B\n\ttoColumn: Dim.K\n",
+        encoding="utf-8",
+    )
+    res = parse_and_validate_tmdl(tmp_path / "Bad.SemanticModel")
+    assert not res.passed
+    assert any("unquoted database name" in e for e in res.errors)
+    assert any("invalid TMDL dataType 'date'" in e for e in res.errors)
+    assert any("multiple isKey" in e for e in res.errors)
+    assert any("multiple active relationships" in e for e in res.errors)
+
+
+def test_tmdl_writer_quotes_source_column_flattens_desc_and_sanitizes_filename(
+    tmp_path: Path,
+) -> None:
+    from csv_to_pbip.specs.model import ColumnSpec, ModelSpec, TableSpec
+
+    model = ModelSpec(
+        model_name="Test Model",
+        source_path_default='data/"quoted".csv',
+        tables=[
+            TableSpec(
+                name="Fact A/B",
+                table_kind="fact",
+                source_columns=['Total "Rev"'],
+                description="Line 1\nLine 2",
+                columns=[
+                    ColumnSpec(
+                        name="Total Rev",
+                        source_column='Total "Rev"',
+                        data_type="double",
+                        description="Col 1\nCol 2",
+                    )
+                ],
+            )
+        ],
+    )
+    sm_dir = tmp_path / "Safe.SemanticModel"
+    compile_semantic_model(model, sm_dir, source_format="csv")
+    tmdl_text = (sm_dir / "definition" / "tables" / "Fact A_B.tmdl").read_text(encoding="utf-8")
+    assert "/// Line 1 Line 2" in tmdl_text
+    assert "/// Col 1 Col 2" in tmdl_text
+    assert "sourceColumn: 'Total \"Rev\"'" in tmdl_text
+    assert '"en-US"' in tmdl_text

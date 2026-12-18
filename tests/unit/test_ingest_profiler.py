@@ -19,9 +19,33 @@ def test_load_csv_semicolon_and_cp1252(tmp_path: Path) -> None:
     p = tmp_path / "sample.csv"
     p.write_text("id;name;amount\n1;Café;12.5\n2;Tea;5.0\n", encoding="cp1252")
     df, meta = load_dataset(p)
+    assert meta["encoding"] == "cp1252"
     assert meta["delimiter"] == ";"
     assert df.height == 2
     assert df.columns == ["id", "name", "amount"]
+    assert df.get_column("name")[0] == "Café"
+
+
+def test_load_csv_utf8_bom_and_decimal_profiler(tmp_path: Path) -> None:
+    from decimal import Decimal
+
+    p = tmp_path / "bom.csv"
+    p.write_bytes("\ufefforder_id,label\n1,alpha\n2,beta\n".encode())
+    df_bom, meta = load_dataset(p)
+    assert meta["encoding"] == "utf-8-sig"
+    assert df_bom.columns == ["order_id", "label"]
+
+    df_dec = pl.DataFrame(
+        {
+            "price": pl.Series([Decimal("10.50"), Decimal("20.00")], dtype=pl.Decimal(10, 2)),
+            "empty_a": pl.Series([None, None], dtype=pl.Utf8),
+            "empty_b": pl.Series([None, None], dtype=pl.Utf8),
+        }
+    )
+    prof = profile_dataframe(df_dec, "dec_test", "dec.parquet")
+    price_col = next(c for c in prof.columns if c.name == "price")
+    assert price_col.mean == 15.25
+    assert ("empty_a", "empty_b") not in prof.near_duplicate_pairs
 
 
 def test_pii_detection_and_masking() -> None:
