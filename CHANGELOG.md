@@ -2,6 +2,11 @@
 
 All notable changes to `csv-to-pbip` are documented in this file.
 
+## [1.0.3] - 2026-12-19
+- Added `opentelemetry` / `opentelemetry.*` to `[[tool.mypy.overrides]]` (`ignore_missing_imports = true`) so strict `mypy` passes in CI after `uv.lock` dropped the transitive `opentelemetry-api` package from the removed `anthropic` dependency.
+- Hardened ingestion, DAX/TMDL/PBIR compilers, validators, and evals, and synced `uv.lock` with `pyproject.toml`.
+- Normalized `ModelSpec` `Dim Date` and `_Measures` tables deterministically, kept `ModelSpec` descriptions concise to avoid LLM repetition truncation, backfilled missing relationship FK columns with endpoint validation in TMDL, and resolved `source_column` to TMDL display names in `DaxAgent` measures.
+
 ## [1.0.2] - 2026-12-14
 - Cached the offline Microsoft JSON Schema registry (`@lru_cache`) in `json_schema.py` to avoid re-parsing schemas across validation runs.
 - Deduplicated period-to-date DAX pattern generation (`mtd`, `qtd`, `ytd`) into `_time_intel_period_fn` and cleaned up `PERF` lints across `src/` and `evals/`.

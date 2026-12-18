@@ -1,6 +1,6 @@
 [project]
 name = "csv-to-pbip"
-version = "1.0.2"
+version = "1.0.3"
 description = "AI agent that compiles CSV/Parquet datasets into validated, Git-ready Power BI Projects (PBIP) with TMDL semantic models, DAX measures, and PBIR reports."
 readme = "README.md"
 license = { text = "MIT" }
@@ -54,7 +54,7 @@ packages = ["csv_to_pbip"]
 warn_unused_ignores = true
 
 [[tool.mypy.overrides]]
-module = ["jsonschema", "jsonschema.*"]
+module = ["jsonschema", "jsonschema.*", "opentelemetry", "opentelemetry.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
