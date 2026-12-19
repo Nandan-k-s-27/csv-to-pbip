@@ -139,7 +139,7 @@ wheels = [
 
 [[package]]
 name = "csv-to-pbip"
-version = "1.0.3"
+version = "1.0.4"
 source = { editable = "." }
 dependencies = [
     { name = "duckdb" },

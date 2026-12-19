@@ -139,32 +139,33 @@ class GeminiClient:
             },
         }
         response: httpx.Response | None = None
-        for attempt in range(self.max_http_retries + 1):
-            try:
-                response = httpx.post(
-                    url,
-                    headers={
-                        "Content-Type": "application/json",
-                        "x-goog-api-key": self._api_key,
-                    },
-                    json=payload,
-                    timeout=self.timeout,
-                )
-            except httpx.TransportError:
-                if attempt < self.max_http_retries:
-                    time.sleep(float(2**attempt))
+        with httpx.Client(timeout=self.timeout) as http_client:
+            for attempt in range(self.max_http_retries + 1):
+                try:
+                    response = http_client.post(
+                        url,
+                        headers={
+                            "Content-Type": "application/json",
+                            "x-goog-api-key": self._api_key,
+                        },
+                        json=payload,
+                    )
+                except httpx.TransportError:
+                    if attempt < self.max_http_retries:
+                        time.sleep(_retry_delay_seconds(None, attempt))
+                        continue
+                    raise
+                if (
+                    response.status_code in TRANSIENT_HTTP_STATUS_CODES
+                    and attempt < self.max_http_retries
+                ):
+                    time.sleep(_retry_delay_seconds(response, attempt))
                     continue
-                raise
-            if (
-                response.status_code in TRANSIENT_HTTP_STATUS_CODES
-                and attempt < self.max_http_retries
-            ):
-                time.sleep(_retry_delay_seconds(response, attempt))
-                continue
-            response.raise_for_status()
-            break
+                response.raise_for_status()
+                break
 
-        assert response is not None
+        if response is None:
+            raise RuntimeError("Gemini request loop exited without a response.")
         data: dict[str, Any] = response.json()
         raw_text = _extract_gemini_text(data)
 

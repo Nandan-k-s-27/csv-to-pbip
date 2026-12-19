@@ -7,123 +7,23 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from csv_to_pbip.agents.base import AgentRunResult, BaseAgent
+from csv_to_pbip.agents.base import AgentRunResult, BaseAgent, extract_prompt_section
 from csv_to_pbip.agents.llm_client import LLMClient, get_mock_client
 from csv_to_pbip.governance import REDACTED_SOURCE
 from csv_to_pbip.specs.analysis import AnalysisSpec, ColumnAnalysis
 from csv_to_pbip.specs.model import (
     ColumnSpec,
-    HierarchyLevelSpec,
-    HierarchySpec,
     ModelSpec,
     RelationshipSpec,
     TableSpec,
-    TmdlDataType,
+)
+from csv_to_pbip.specs.model_helpers import (
+    build_dim_date_table,
+    infer_data_category,
+    is_geo_coordinate_column,
+    to_tmdl_type,
 )
 from csv_to_pbip.specs.profile import ColumnProfile, ProfileSpec
-
-
-def _to_tmdl_type(inferred: str) -> TmdlDataType:
-    mapping: dict[str, TmdlDataType] = {
-        "int": "int64",
-        "decimal": "double",
-        "date": "dateTime",
-        "datetime": "dateTime",
-        "bool": "boolean",
-        "text": "string",
-        "geo": "string",
-    }
-    return mapping.get(inferred, "string")
-
-
-def _infer_data_category(col_name: str, inferred_type: str) -> str | None:
-    lower = col_name.lower()
-    if inferred_type == "geo" or any(k in lower for k in ("lat", "lon", "lng", "zip", "city", "state", "borough")):
-        if "lat" in lower:
-            return "Latitude"
-        if "lon" in lower or "lng" in lower:
-            return "Longitude"
-        if "zip" in lower or "postal" in lower:
-            return "PostalCode"
-        if "city" in lower or "borough" in lower:
-            return "City"
-        if "state" in lower:
-            return "StateOrProvince"
-        if "country" in lower:
-            return "Country"
-    return None
-
-
-def _build_dim_date_table() -> TableSpec:
-    return TableSpec(
-        name="Dim Date",
-        table_kind="date",
-        is_date_table=True,
-        date_column="Date",
-        description="Conformed calendar date dimension marked as the model date table.",
-        columns=[
-            ColumnSpec(
-                name="Date",
-                source_column="Date",
-                data_type="dateTime",
-                is_key=True,
-                is_hidden=False,
-                summarize_by="none",
-                format_string="yyyy-MM-dd",
-                data_category="Time",
-                description="Calendar date primary key.",
-            ),
-            ColumnSpec(
-                name="Year",
-                source_column="Year",
-                data_type="int64",
-                summarize_by="none",
-                format_string="0",
-                description="Calendar year.",
-            ),
-            ColumnSpec(
-                name="Quarter",
-                source_column="Quarter",
-                data_type="string",
-                summarize_by="none",
-                description="Calendar quarter label (Q1-Q4).",
-            ),
-            ColumnSpec(
-                name="MonthNumber",
-                source_column="MonthNumber",
-                data_type="int64",
-                is_hidden=True,
-                summarize_by="none",
-                description="Numeric month 1-12 for sorting.",
-            ),
-            ColumnSpec(
-                name="MonthName",
-                source_column="MonthName",
-                data_type="string",
-                summarize_by="none",
-                sort_by_column="MonthNumber",
-                description="Calendar month name.",
-            ),
-            ColumnSpec(
-                name="YearMonth",
-                source_column="YearMonth",
-                data_type="string",
-                summarize_by="none",
-                description="Year-Month label (YYYY-MM).",
-            ),
-        ],
-        hierarchies=[
-            HierarchySpec(
-                name="Calendar",
-                levels=[
-                    HierarchyLevelSpec(name="Year", column="Year"),
-                    HierarchyLevelSpec(name="Quarter", column="Quarter"),
-                    HierarchyLevelSpec(name="Month", column="MonthName"),
-                    HierarchyLevelSpec(name="Date", column="Date"),
-                ],
-            )
-        ],
-    )
 
 
 def build_deterministic_model_json(analysis: AnalysisSpec, profile: ProfileSpec) -> str:
@@ -152,11 +52,15 @@ def build_deterministic_model_json(analysis: AnalysisSpec, profile: ProfileSpec)
             geo_cols.append(col_a)
             continue
         if col_a.role == "dimension":
-            group = col_a.dimension_group or col_a.suggested_display_name or col_a.name.replace("_", " ").title()
+            group = (
+                col_a.dimension_group
+                or col_a.suggested_display_name
+                or col_a.name.replace("_", " ").title()
+            )
             dim_groups.setdefault(group, []).append(col_a)
             continue
 
-        tmdl_type = _to_tmdl_type(prof.inferred_type)
+        tmdl_type = to_tmdl_type(prof.inferred_type)
         if col_a.role == "key":
             is_primary_key = not fact_has_key
             fact_has_key = True
@@ -227,8 +131,26 @@ def build_deterministic_model_json(analysis: AnalysisSpec, profile: ProfileSpec)
     if geo_cols:
         dim_groups["Geography"] = geo_cols
 
-    # Cap dimension tables at a clean star-schema count (max 6) to avoid explosion on wide tables
-    for idx, (group_name, cols_in_group) in enumerate(list(dim_groups.items())[:6]):
+    # Cap dimension tables at a clean star-schema count (max 6); keep overflow columns on Fact.
+    group_items = list(dim_groups.items())
+    for _group_name, overflow_cols in group_items[6:]:
+        for c_a in overflow_cols:
+            c_prof = prof_map[c_a.name]
+            fact_columns.append(
+                ColumnSpec(
+                    name=c_a.suggested_display_name or c_a.name,
+                    source_column=c_a.name,
+                    data_type=to_tmdl_type(c_prof.inferred_type),
+                    is_hidden=False,
+                    summarize_by="none",
+                    data_category=infer_data_category(c_a.name, c_prof.inferred_type),
+                    description=c_a.rationale or f"Attribute {c_a.name}",
+                )
+            )
+            if c_a.name not in fact_source_cols:
+                fact_source_cols.append(c_a.name)
+
+    for idx, (group_name, cols_in_group) in enumerate(group_items[:6]):
         dim_name = group_name if group_name.startswith("Dim ") else f"Dim {group_name}"
         lead_col = cols_in_group[0]
         lead_prof = prof_map[lead_col.name]
@@ -239,7 +161,7 @@ def build_deterministic_model_json(analysis: AnalysisSpec, profile: ProfileSpec)
             ColumnSpec(
                 name=fk_display,
                 source_column=lead_col.name,
-                data_type=_to_tmdl_type(lead_prof.inferred_type),
+                data_type=to_tmdl_type(lead_prof.inferred_type),
                 is_hidden=True,
                 summarize_by="none",
                 description=f"Foreign key to {dim_name}.",
@@ -252,8 +174,8 @@ def build_deterministic_model_json(analysis: AnalysisSpec, profile: ProfileSpec)
         dim_src_cols: list[str] = []
         for c_idx, c_a in enumerate(cols_in_group):
             c_prof = prof_map[c_a.name]
-            tmdl_t = _to_tmdl_type(c_prof.inferred_type)
-            if c_prof.inferred_type == "geo" and ("lat" in c_a.name.lower() or "lon" in c_a.name.lower() or "lng" in c_a.name.lower()):
+            tmdl_t = to_tmdl_type(c_prof.inferred_type)
+            if c_prof.inferred_type == "geo" and is_geo_coordinate_column(c_a.name):
                 tmdl_t = "double"
             dim_cols.append(
                 ColumnSpec(
@@ -263,7 +185,7 @@ def build_deterministic_model_json(analysis: AnalysisSpec, profile: ProfileSpec)
                     is_key=(c_idx == 0),
                     is_hidden=False,
                     summarize_by="none",
-                    data_category=_infer_data_category(c_a.name, c_prof.inferred_type),
+                    data_category=infer_data_category(c_a.name, c_prof.inferred_type),
                     description=c_a.rationale or f"Dimension attribute {c_a.name}",
                 )
             )
@@ -308,14 +230,88 @@ def build_deterministic_model_json(analysis: AnalysisSpec, profile: ProfileSpec)
         description="Dedicated measures table for all model KPIs.",
     )
 
+    tables_list: list[TableSpec] = [fact_table, *dim_tables]
+    if any(c.data_type == "dateTime" for c in fact_columns):
+        tables_list.append(build_dim_date_table())
+    tables_list.append(measures_table)
+
     spec = ModelSpec(
         model_name=clean_title.replace(" ", "_"),
         culture="en-US",
         source_path_default=profile.source_path,
-        tables=[fact_table, *dim_tables, _build_dim_date_table(), measures_table],
+        tables=tables_list,
         relationships=relationships,
     )
     return spec.model_dump_json(indent=2)
+
+
+def _repair_relationships(
+    tables: list[TableSpec],
+    relationships: list[RelationshipSpec],
+) -> tuple[list[TableSpec], list[RelationshipSpec]]:
+    """Copy affected tables when backfilling missing FK columns and deduplicate active pairs."""
+    copied_tables = [
+        t.model_copy(
+            update={
+                "columns": list(t.columns),
+                "source_columns": list(t.source_columns),
+            }
+        )
+        for t in tables
+    ]
+    tables_by_name = {t.name: t for t in copied_tables}
+    repaired_relationships: list[RelationshipSpec] = []
+    for rel in relationships:
+        current_rel = rel
+        from_t = tables_by_name.get(current_rel.from_table)
+        to_t = tables_by_name.get(current_rel.to_table)
+        if from_t is None or to_t is None:
+            repaired_relationships.append(current_rel)
+            continue
+        from_col_names = {c.name for c in from_t.columns}
+        if current_rel.from_column not in from_col_names:
+            if to_t.table_kind == "date":
+                date_col = next((c for c in from_t.columns if c.data_type == "dateTime"), None)
+                if date_col is not None:
+                    current_rel = current_rel.model_copy(update={"from_column": date_col.name})
+                repaired_relationships.append(current_rel)
+                continue
+            to_col = next((c for c in to_t.columns if c.name == current_rel.to_column), None)
+            if to_col is not None:
+                existing_by_src = {c.source_column: c.name for c in from_t.columns}
+                if to_col.source_column in existing_by_src:
+                    current_rel = current_rel.model_copy(
+                        update={"from_column": existing_by_src[to_col.source_column]}
+                    )
+                else:
+                    from_t.columns.append(
+                        ColumnSpec(
+                            name=current_rel.from_column,
+                            source_column=to_col.source_column,
+                            data_type=to_col.data_type,
+                            is_key=False,
+                            is_hidden=True,
+                            summarize_by="none",
+                            description=f"Foreign key to {current_rel.to_table}.",
+                        )
+                    )
+                    if to_col.source_column not in from_t.source_columns:
+                        from_t.source_columns.append(to_col.source_column)
+        repaired_relationships.append(current_rel)
+
+    active_pairs: set[tuple[str, str]] = set()
+    final_relationships: list[RelationshipSpec] = []
+    for rel in repaired_relationships:
+        current_rel = rel
+        pair = (current_rel.from_table, current_rel.to_table)
+        if current_rel.is_active:
+            if pair in active_pairs:
+                current_rel = current_rel.model_copy(update={"is_active": False})
+            else:
+                active_pairs.add(pair)
+        final_relationships.append(current_rel)
+
+    return copied_tables, final_relationships
 
 
 def normalize_model_spec(spec: ModelSpec) -> ModelSpec:
@@ -330,36 +326,43 @@ def normalize_model_spec(spec: ModelSpec) -> ModelSpec:
             date_table_names.add(table.name)
             if not has_date_table:
                 if table.source_file:
-                    new_tables.append(table.model_copy(update={"name": "Dim Date", "is_date_table": True, "date_column": "Date"}))
+                    new_tables.append(
+                        table.model_copy(
+                            update={
+                                "name": "Dim Date",
+                                "is_date_table": True,
+                                "date_column": "Date",
+                            }
+                        )
+                    )
                 else:
-                    new_tables.append(_build_dim_date_table())
+                    new_tables.append(build_dim_date_table())
                 has_date_table = True
             continue
         if table.table_kind == "measures":
             if not has_measures_table:
                 has_measures_table = True
-                if table.name != "_Measures":
-                    new_tables.append(table.model_copy(update={"name": "_Measures"}))
-                else:
-                    new_tables.append(table)
+                new_tables.append(
+                    table.model_copy(update={"name": "_Measures"})
+                    if table.name != "_Measures"
+                    else table
+                )
             continue
         new_tables.append(table)
 
-    new_relationships: list[RelationshipSpec] = []
-    for rel in spec.relationships:
-        if rel.to_table in date_table_names:
-            new_relationships.append(
-                rel.model_copy(update={"to_table": "Dim Date", "to_column": "Date"})
-            )
-        else:
-            new_relationships.append(rel)
+    new_relationships = [
+        rel.model_copy(update={"to_table": "Dim Date", "to_column": "Date"})
+        if rel.to_table in date_table_names
+        else rel
+        for rel in spec.relationships
+    ]
 
     if not has_date_table:
         for table in new_tables:
             if table.table_kind == "fact":
                 date_cols = [c for c in table.columns if c.data_type == "dateTime"]
                 if date_cols:
-                    new_tables.append(_build_dim_date_table())
+                    new_tables.append(build_dim_date_table())
                     if not any(
                         r.from_table == table.name and r.to_table == "Dim Date"
                         for r in new_relationships
@@ -382,70 +385,12 @@ def normalize_model_spec(spec: ModelSpec) -> ModelSpec:
                 name="_Measures",
                 table_kind="measures",
                 description="Dedicated table for holding model measures and KPIs.",
-                columns=[
-                    ColumnSpec(
-                        name="DummyColumn",
-                        source_column="_Placeholder",
-                        data_type="string",
-                        is_hidden=True,
-                        summarize_by="none",
-                    )
-                ],
+                columns=[],
             )
         )
 
-    # Ensure every relationship's from_column exists on from_table and never invent Dim Date's 'Date'
-    tables_by_name = {t.name: t for t in new_tables}
-    repaired_relationships: list[RelationshipSpec] = []
-    for rel in new_relationships:
-        from_t = tables_by_name.get(rel.from_table)
-        to_t = tables_by_name.get(rel.to_table)
-        if from_t is None or to_t is None:
-            repaired_relationships.append(rel)
-            continue
-        from_col_names = {c.name for c in from_t.columns}
-        if rel.from_column not in from_col_names:
-            if to_t.table_kind == "date":
-                # Match an existing dateTime column on from_t rather than inventing 'Date'
-                date_col = next((c for c in from_t.columns if c.data_type == "dateTime"), None)
-                if date_col is not None:
-                    rel = rel.model_copy(update={"from_column": date_col.name})
-                repaired_relationships.append(rel)
-                continue
-            to_col = next((c for c in to_t.columns if c.name == rel.to_column), None)
-            if to_col is not None:
-                existing_by_src = {c.source_column: c.name for c in from_t.columns}
-                if to_col.source_column in existing_by_src:
-                    rel = rel.model_copy(update={"from_column": existing_by_src[to_col.source_column]})
-                else:
-                    from_t.columns.append(
-                        ColumnSpec(
-                            name=rel.from_column,
-                            source_column=to_col.source_column,
-                            data_type=to_col.data_type,
-                            is_key=False,
-                            is_hidden=True,
-                            summarize_by="none",
-                            description=f"Foreign key to {rel.to_table}.",
-                        )
-                    )
-                    if to_col.source_column not in from_t.source_columns:
-                        from_t.source_columns.append(to_col.source_column)
-        repaired_relationships.append(rel)
-
-    # Power BI allows at most one active relationship between any (from_table, to_table) pair
-    active_pairs: set[tuple[str, str]] = set()
-    final_relationships: list[RelationshipSpec] = []
-    for rel in repaired_relationships:
-        pair = (rel.from_table, rel.to_table)
-        if rel.is_active:
-            if pair in active_pairs:
-                rel = rel.model_copy(update={"is_active": False})
-            else:
-                active_pairs.add(pair)
-        final_relationships.append(rel)
-
-    return spec.model_copy(update={"tables": new_tables, "relationships": final_relationships})
+    repaired_tables, final_relationships = _repair_relationships(new_tables, new_relationships)
+    return spec.model_copy(update={"tables": repaired_tables, "relationships": final_relationships})
 
 
 class ModelAgent(BaseAgent[ModelSpec]):
@@ -462,10 +407,12 @@ class ModelAgent(BaseAgent[ModelSpec]):
         if mock_client is not None and self.agent_name not in mock_client.handlers:
 
             def _mock_handler(_sys: str, user_prompt: str, _schema: type[BaseModel]) -> str:
-                a_part = user_prompt.split("ANALYSIS_JSON:\n", 1)[1].split("\n\nPROFILE_JSON:\n", 1)[0]
-                p_part = user_prompt.split("\n\nPROFILE_JSON:\n", 1)[1].split("\n\nPREVIOUS OUTPUT FAILED", 1)[0]
-                analysis = AnalysisSpec.model_validate_json(a_part.strip())
-                profile = ProfileSpec.model_validate_json(p_part.strip())
+                a_part = extract_prompt_section(
+                    user_prompt, "ANALYSIS_JSON:\n", ("\n\nPROFILE_JSON:\n",)
+                )
+                p_part = extract_prompt_section(user_prompt, "\n\nPROFILE_JSON:\n")
+                analysis = AnalysisSpec.model_validate_json(a_part)
+                profile = ProfileSpec.model_validate_json(p_part)
                 return build_deterministic_model_json(analysis, profile)
 
             mock_client.register_handler(self.agent_name, _mock_handler)

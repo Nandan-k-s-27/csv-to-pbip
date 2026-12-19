@@ -62,7 +62,14 @@ def test_secure_agent_blocks_leaky_llm_response_and_tampered_audit_detected(tmp_
         df=df,
         classification=classify_dataset(df, dataset_id="ds1", config=cfg),
     )
-    principal = Principal(user_id="bot", role="ai_agent", tenant_id="t1", agent_id="bot", is_agent=True, dataset_grants=frozenset({"ds1"}))
+    principal = Principal(
+        user_id="bot",
+        role="ai_agent",
+        tenant_id="t1",
+        agent_id="bot",
+        is_agent=True,
+        dataset_grants=frozenset({"ds1"}),
+    )
     agent = SecureDataAgent(
         tools=GovernedAgentTools(svc, qsvc, principal),
         llm_client=_LeakyLLM(),
@@ -111,7 +118,18 @@ def test_cli_govern_and_audit_end_to_end(tmp_path: Path) -> None:
     log_path = tmp_path / "cli_audit.jsonl"
     res_gov = runner.invoke(
         app,
-        ["govern", str(csv_path), "--tenant", "t1", "--user", "alice", "--role", "analyst", "--log", str(log_path)],
+        [
+            "govern",
+            str(csv_path),
+            "--tenant",
+            "t1",
+            "--user",
+            "alice",
+            "--role",
+            "analyst",
+            "--log",
+            str(log_path),
+        ],
     )
     assert res_gov.exit_code == 0, res_gov.output
     data = json.loads(res_gov.output)

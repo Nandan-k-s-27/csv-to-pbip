@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from csv_to_pbip.agents.base import AgentRunResult, BaseAgent
+from csv_to_pbip.agents.base import AgentRunResult, BaseAgent, extract_prompt_section
 from csv_to_pbip.agents.llm_client import LLMClient, get_mock_client
 from csv_to_pbip.governance import redact_model_for_llm
 from csv_to_pbip.specs.analysis import AnalysisSpec
@@ -28,9 +28,12 @@ def build_deterministic_report_json(
     measures: MeasureSetSpec,
 ) -> str:
     """Deterministically build a 4-page 12-column ReportSpec for offline/--mock mode."""
+    if not model.tables:
+        raise ValueError("Cannot build a report for a model with no tables.")
     fact_table = next((t for t in model.tables if t.table_kind == "fact"), model.tables[0])
     dim_tables = [t for t in model.tables if t.table_kind == "dimension"]
-    has_dim_date = any(t.name == "Dim Date" for t in model.tables)
+    dim_date = next((t for t in model.tables if t.name == "Dim Date"), None)
+    dim_date_cols = {c.name for c in dim_date.columns} if dim_date else set()
 
     m_names = [m.name for m in measures.measures]
     primary_m = m_names[0] if m_names else "Total Records"
@@ -38,17 +41,32 @@ def build_deterministic_report_json(
     tertiary_m = m_names[2] if len(m_names) > 2 else primary_m
 
     dim1 = dim_tables[0] if dim_tables else fact_table
+    if not dim1.columns and not fact_table.columns:
+        raise ValueError("Cannot build a report for a model with no columns.")
     dim1_col_spec = next(
         (c for c in dim1.columns if not c.is_key and not c.is_hidden),
         dim1.columns[0] if dim1.columns else fact_table.columns[0],
     )
     dim1_col = dim1_col_spec.name
+    dim1_entity = dim1.name if any(c.name == dim1_col for c in dim1.columns) else fact_table.name
     dim2 = dim_tables[1] if len(dim_tables) > 1 else dim1
     dim2_col_spec = next(
         (c for c in dim2.columns if not c.is_key and not c.is_hidden),
         dim2.columns[0] if dim2.columns else dim1_col_spec,
     )
     dim2_col = dim2_col_spec.name
+    dim2_entity = dim2.name if any(c.name == dim2_col for c in dim2.columns) else dim1_entity
+
+    def _date_binding_target(preferred: str) -> tuple[str, str]:
+        if dim_date is not None and preferred in dim_date_cols:
+            return dim_date.name, preferred
+        if dim_date is not None and dim_date.date_column in dim_date_cols:
+            return dim_date.name, dim_date.date_column
+        return dim1_entity, dim1_col
+
+    trend_entity, trend_col = _date_binding_target("YearMonth")
+    year_entity, year_col = _date_binding_target("Year")
+    quarter_entity, quarter_col = _date_binding_target("Quarter")
 
     # Page 1: Overview (3 KPI cards + 1 trend/bar + 1 breakdown)
     overview_visuals: list[VisualSpec] = [
@@ -57,7 +75,9 @@ def build_deterministic_report_json(
             title=primary_m,
             visual_type="card",
             grid=GridPosition(col=0, row=0, col_span=4, row_span=2),
-            bindings=[FieldBinding(role="Values", entity="_Measures", property=primary_m, is_measure=True)],
+            bindings=[
+                FieldBinding(role="Values", entity="_Measures", property=primary_m, is_measure=True)
+            ],
             alt_text=f"KPI card showing {primary_m}.",
         ),
         VisualSpec(
@@ -65,7 +85,11 @@ def build_deterministic_report_json(
             title=secondary_m,
             visual_type="card",
             grid=GridPosition(col=4, row=0, col_span=4, row_span=2),
-            bindings=[FieldBinding(role="Values", entity="_Measures", property=secondary_m, is_measure=True)],
+            bindings=[
+                FieldBinding(
+                    role="Values", entity="_Measures", property=secondary_m, is_measure=True
+                )
+            ],
             alt_text=f"KPI card showing {secondary_m}.",
         ),
         VisualSpec(
@@ -73,7 +97,11 @@ def build_deterministic_report_json(
             title=tertiary_m,
             visual_type="card",
             grid=GridPosition(col=8, row=0, col_span=4, row_span=2),
-            bindings=[FieldBinding(role="Values", entity="_Measures", property=tertiary_m, is_measure=True)],
+            bindings=[
+                FieldBinding(
+                    role="Values", entity="_Measures", property=tertiary_m, is_measure=True
+                )
+            ],
             alt_text=f"KPI card showing {tertiary_m}.",
         ),
         VisualSpec(
@@ -84,8 +112,8 @@ def build_deterministic_report_json(
             bindings=[
                 FieldBinding(
                     role="Category",
-                    entity="Dim Date" if has_dim_date else fact_table.name,
-                    property="YearMonth" if has_dim_date else dim1_col,
+                    entity=trend_entity,
+                    property=trend_col,
                     is_measure=False,
                 ),
                 FieldBinding(role="Y", entity="_Measures", property=primary_m, is_measure=True),
@@ -98,7 +126,9 @@ def build_deterministic_report_json(
             visual_type="barChart",
             grid=GridPosition(col=7, row=2, col_span=5, row_span=6),
             bindings=[
-                FieldBinding(role="Category", entity=dim1.name, property=dim1_col, is_measure=False),
+                FieldBinding(
+                    role="Category", entity=dim1_entity, property=dim1_col, is_measure=False
+                ),
                 FieldBinding(role="Y", entity="_Measures", property=primary_m, is_measure=True),
             ],
             alt_text=f"Bar chart of {primary_m} grouped by {dim1_col}.",
@@ -116,8 +146,8 @@ def build_deterministic_report_json(
             bindings=[
                 FieldBinding(
                     role="Values",
-                    entity="Dim Date" if has_dim_date else dim1.name,
-                    property="Year" if has_dim_date else dim1_col,
+                    entity=year_entity,
+                    property=year_col,
                     is_measure=False,
                 )
             ],
@@ -131,8 +161,8 @@ def build_deterministic_report_json(
             bindings=[
                 FieldBinding(
                     role="Category",
-                    entity="Dim Date" if has_dim_date else fact_table.name,
-                    property="YearMonth" if has_dim_date else dim1_col,
+                    entity=trend_entity,
+                    property=trend_col,
                     is_measure=False,
                 ),
                 FieldBinding(role="Y", entity="_Measures", property=primary_m, is_measure=True),
@@ -147,8 +177,8 @@ def build_deterministic_report_json(
             bindings=[
                 FieldBinding(
                     role="Category",
-                    entity="Dim Date" if has_dim_date else dim1.name,
-                    property="Quarter" if has_dim_date else dim1_col,
+                    entity=quarter_entity,
+                    property=quarter_col,
                     is_measure=False,
                 ),
                 FieldBinding(role="Y", entity="_Measures", property=ytd_m, is_measure=True),
@@ -165,7 +195,9 @@ def build_deterministic_report_json(
             visual_type="barChart",
             grid=GridPosition(col=0, row=0, col_span=6, row_span=8),
             bindings=[
-                FieldBinding(role="Category", entity=dim1.name, property=dim1_col, is_measure=False),
+                FieldBinding(
+                    role="Category", entity=dim1_entity, property=dim1_col, is_measure=False
+                ),
                 FieldBinding(role="Y", entity="_Measures", property=primary_m, is_measure=True),
             ],
             alt_text=f"Horizontal bar chart comparing {dim1_col} by {primary_m}.",
@@ -176,7 +208,9 @@ def build_deterministic_report_json(
             visual_type="donutChart",
             grid=GridPosition(col=6, row=0, col_span=6, row_span=8),
             bindings=[
-                FieldBinding(role="Category", entity=dim2.name, property=dim2_col, is_measure=False),
+                FieldBinding(
+                    role="Category", entity=dim2_entity, property=dim2_col, is_measure=False
+                ),
                 FieldBinding(role="Y", entity="_Measures", property=primary_m, is_measure=True),
             ],
             alt_text=f"Donut chart showing share of {primary_m} by {dim2_col}.",
@@ -185,7 +219,7 @@ def build_deterministic_report_json(
 
     # Page 4: Detail
     detail_bindings = [
-        FieldBinding(role="Values", entity=dim1.name, property=dim1_col, is_measure=False),
+        FieldBinding(role="Values", entity=dim1_entity, property=dim1_col, is_measure=False),
         FieldBinding(role="Values", entity="_Measures", property=primary_m, is_measure=True),
     ]
     if secondary_m != primary_m:
@@ -229,12 +263,16 @@ class ReportAgent(BaseAgent[ReportSpec]):
         if mock_client is not None and self.agent_name not in mock_client.handlers:
 
             def _mock_handler(_sys: str, user_prompt: str, _schema: type[BaseModel]) -> str:
-                a_part = user_prompt.split("ANALYSIS_JSON:\n", 1)[1].split("\n\nMODEL_JSON:\n", 1)[0]
-                m_part = user_prompt.split("\n\nMODEL_JSON:\n", 1)[1].split("\n\nMEASURES_JSON:\n", 1)[0]
-                ms_part = user_prompt.split("\n\nMEASURES_JSON:\n", 1)[1].split("\n\nPREVIOUS OUTPUT FAILED", 1)[0]
-                analysis = AnalysisSpec.model_validate_json(a_part.strip())
-                model = ModelSpec.model_validate_json(m_part.strip())
-                measures = MeasureSetSpec.model_validate_json(ms_part.strip())
+                a_part = extract_prompt_section(
+                    user_prompt, "ANALYSIS_JSON:\n", ("\n\nMODEL_JSON:\n",)
+                )
+                m_part = extract_prompt_section(
+                    user_prompt, "\n\nMODEL_JSON:\n", ("\n\nMEASURES_JSON:\n",)
+                )
+                ms_part = extract_prompt_section(user_prompt, "\n\nMEASURES_JSON:\n")
+                analysis = AnalysisSpec.model_validate_json(a_part)
+                model = ModelSpec.model_validate_json(m_part)
+                measures = MeasureSetSpec.model_validate_json(ms_part)
                 return build_deterministic_report_json(analysis, model, measures)
 
             mock_client.register_handler(self.agent_name, _mock_handler)

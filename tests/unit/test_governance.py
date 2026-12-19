@@ -49,18 +49,26 @@ class _SpyLLMClient:
         self.calls.append((agent_name, system_prompt, user_prompt))
         h = compute_prompt_hash(system_prompt, user_prompt)
         if agent_name == "analysis":
-            raw = user_prompt.split("PROFILE_JSON:\n", 1)[1].split("\n\nPREVIOUS OUTPUT FAILED", 1)[0]
-            content = build_deterministic_analysis_json(ProfileSpec.model_validate_json(raw.strip()))
+            raw = user_prompt.split("PROFILE_JSON:\n", 1)[1].split("\n\nPREVIOUS OUTPUT FAILED", 1)[
+                0
+            ]
+            content = build_deterministic_analysis_json(
+                ProfileSpec.model_validate_json(raw.strip())
+            )
         elif agent_name == "model":
             a_raw = user_prompt.split("ANALYSIS_JSON:\n", 1)[1].split("\n\nPROFILE_JSON:\n", 1)[0]
-            p_raw = user_prompt.split("\n\nPROFILE_JSON:\n", 1)[1].split("\n\nPREVIOUS OUTPUT FAILED", 1)[0]
+            p_raw = user_prompt.split("\n\nPROFILE_JSON:\n", 1)[1].split(
+                "\n\nPREVIOUS OUTPUT FAILED", 1
+            )[0]
             content = build_deterministic_model_json(
                 AnalysisSpec.model_validate_json(a_raw.strip()),
                 ProfileSpec.model_validate_json(p_raw.strip()),
             )
         elif agent_name == "dax":
             a_raw = user_prompt.split("ANALYSIS_JSON:\n", 1)[1].split("\n\nMODEL_JSON:\n", 1)[0]
-            m_raw = user_prompt.split("\n\nMODEL_JSON:\n", 1)[1].split("\n\nPREVIOUS OUTPUT FAILED", 1)[0]
+            m_raw = user_prompt.split("\n\nMODEL_JSON:\n", 1)[1].split(
+                "\n\nPREVIOUS OUTPUT FAILED", 1
+            )[0]
             content = build_deterministic_measures_json(
                 AnalysisSpec.model_validate_json(a_raw.strip()),
                 ModelSpec.model_validate_json(m_raw.strip()),
@@ -68,7 +76,9 @@ class _SpyLLMClient:
         else:
             a_raw = user_prompt.split("ANALYSIS_JSON:\n", 1)[1].split("\n\nMODEL_JSON:\n", 1)[0]
             m_raw = user_prompt.split("\n\nMODEL_JSON:\n", 1)[1].split("\n\nMEASURES_JSON:\n", 1)[0]
-            ms_raw = user_prompt.split("\n\nMEASURES_JSON:\n", 1)[1].split("\n\nPREVIOUS OUTPUT FAILED", 1)[0]
+            ms_raw = user_prompt.split("\n\nMEASURES_JSON:\n", 1)[1].split(
+                "\n\nPREVIOUS OUTPUT FAILED", 1
+            )[0]
             content = build_deterministic_report_json(
                 AnalysisSpec.model_validate_json(a_raw.strip()),
                 ModelSpec.model_validate_json(m_raw.strip()),
@@ -174,10 +184,19 @@ def test_airgap_blocks_non_mock_client(tmp_path: Path) -> None:
 
     res = runner.invoke(
         app,
-        ["generate", str(csv_path), "--out", str(tmp_path / "airgap_out"), "--governance", "airgap"],
+        [
+            "generate",
+            str(csv_path),
+            "--out",
+            str(tmp_path / "airgap_out"),
+            "--governance",
+            "airgap",
+        ],
     )
     assert res.exit_code == 0, res.output
-    audit = json.loads((tmp_path / "airgap_out" / "governance_audit.json").read_text(encoding="utf-8"))
+    audit = json.loads(
+        (tmp_path / "airgap_out" / "governance_audit.json").read_text(encoding="utf-8")
+    )
     assert audit["governance_mode"] == "airgap"
     assert audit["allow_network_llm"] is False
     assert audit["network_calls_made"] == 0
@@ -284,12 +303,14 @@ def test_zero_knowledge_mode_pseudonymizes_multi_table_schema(tmp_path: Path) ->
         "North",
         str(tmp_path),
     ):
-        assert hidden_name not in all_outbound, f"Real schema/data leaked in zero_knowledge: {hidden_name!r}"
+        assert hidden_name not in all_outbound, (
+            f"Real schema/data leaked in zero_knowledge: {hidden_name!r}"
+        )
 
     # Verify de-tokenization restored real Power BI table/column names locally
-    measures_tmdl = (out_dir / "ZkDemo.SemanticModel" / "definition" / "tables" / "_Measures.tmdl").read_text(
-        encoding="utf-8"
-    )
+    measures_tmdl = (
+        out_dir / "ZkDemo.SemanticModel" / "definition" / "tables" / "_Measures.tmdl"
+    ).read_text(encoding="utf-8")
     assert "'Fact Renewal'" in measures_tmdl
     assert "tbl_1" not in measures_tmdl
     assert "col_0" not in measures_tmdl
@@ -303,9 +324,7 @@ def test_zero_knowledge_mode_pseudonymizes_multi_table_schema(tmp_path: Path) ->
 def test_zero_knowledge_mode_single_file(tmp_path: Path) -> None:
     csv_path = tmp_path / "secret_sales.csv"
     csv_path.write_text(
-        "order_id,order_date,region,revenue\n"
-        "1,2026-01-01,East,500.0\n"
-        "2,2026-01-02,West,700.0\n",
+        "order_id,order_date,region,revenue\n1,2026-01-01,East,500.0\n2,2026-01-02,West,700.0\n",
         encoding="utf-8",
     )
     spy = _SpyLLMClient()
@@ -321,4 +340,6 @@ def test_zero_knowledge_mode_single_file(tmp_path: Path) -> None:
     # Check user prompts (system prompts contain static format documentation examples)
     all_outbound = "\n".join(u for _, _, u in spy.calls)
     for hidden_name in ("secret_sales", "order_id", "revenue", "500.0", "East"):
-        assert hidden_name not in all_outbound, f"Leaked in single-file zero_knowledge: {hidden_name!r}"
+        assert hidden_name not in all_outbound, (
+            f"Leaked in single-file zero_knowledge: {hidden_name!r}"
+        )

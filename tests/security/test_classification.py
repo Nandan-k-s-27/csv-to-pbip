@@ -13,9 +13,21 @@ def test_multi_signal_classification_and_conservative_defaults() -> None:
         {
             "customer_name": ["A", "B", "C", "D", "E"],
             "email": ["a@x.com", "b@x.com", "c@x.com", "d@x.com", "e@x.com"],
-            "aadhaar_number": ["2345 6789 0123", "3456 7890 1234", "4567 8901 2345", "5678 9012 3456", "6789 0123 4567"],
+            "aadhaar_number": [
+                "2345 6789 0123",
+                "3456 7890 1234",
+                "4567 8901 2345",
+                "5678 9012 3456",
+                "6789 0123 4567",
+            ],
             "salary": [50000, 60000, 70000, 80000, 90000],
-            "api_key": ["AIzaSyDummyKey12345678901234", "AIzaSyDummyKey12345678901235", "AIzaSyDummyKey12345678901236", "AIzaSyDummyKey12345678901237", "AIzaSyDummyKey12345678901238"],
+            "api_key": [
+                "AIzaSyDummyKey12345678901234",
+                "AIzaSyDummyKey12345678901235",
+                "AIzaSyDummyKey12345678901236",
+                "AIzaSyDummyKey12345678901237",
+                "AIzaSyDummyKey12345678901238",
+            ],
             "city": ["Pune", "Delhi", "Pune", "Goa", "Delhi"],
             "revenue": [100.0, 200.0, 300.0, 400.0, 500.0],
             "mystery_text": ["alpha1", "beta2", "gamma3", "delta4", "epsilon5"],

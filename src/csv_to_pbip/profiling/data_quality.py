@@ -9,7 +9,9 @@ from pydantic import BaseModel, Field
 
 _EMAIL_FMT_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 _DATE_FMT_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}:\d{2}.*)?$")
-_PHONE_FMT_RE = re.compile(r"^(?:\+?\d{1,3}[-.\s]?)?(?:\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}|[6-9]\d{4}[-.\s]?\d{5})$")
+_PHONE_FMT_RE = re.compile(
+    r"^(?:\+?\d{1,3}[-.\s]?)?(?:\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}|[6-9]\d{4}[-.\s]?\d{5})$"
+)
 _NUMBER_FMT_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
 
 

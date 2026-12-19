@@ -27,15 +27,11 @@ def _write_star_schema_fixture(model_dir: Path) -> None:
         encoding="utf-8",
     )
     (model_dir / "Dim_Geography.csv").write_text(
-        "GEO_ID,REGION,BRANCH\n"
-        "1,Central,Bhopal\n"
-        "2,West,Pune\n",
+        "GEO_ID,REGION,BRANCH\n1,Central,Bhopal\n2,West,Pune\n",
         encoding="utf-8",
     )
     (model_dir / "Dim_RM.csv").write_text(
-        "RM_ID,RELATIONSHIP_MANAGER\n"
-        "10,RM_001\n"
-        "20,RM_002\n",
+        "RM_ID,RELATIONSHIP_MANAGER\n10,RM_001\n20,RM_002\n",
         encoding="utf-8",
     )
     (model_dir / "Fact_Renewal.csv").write_text(
@@ -130,7 +126,9 @@ def test_load_multi_table_directory_discovers_star_schema(tmp_path: Path) -> Non
     norm_tables = {t.name: t for t in normalized.tables}
     assert norm_tables["Dim Date"].source_file == "Dim_Date.csv"
 
-    rel_targets = {(r.from_table, r.from_column, r.to_table, r.to_column) for r in normalized.relationships}
+    rel_targets = {
+        (r.from_table, r.from_column, r.to_table, r.to_column) for r in normalized.relationships
+    }
     assert ("Fact Renewal", "Renewal Date", "Dim Date", "Date") in rel_targets
     assert ("Fact Renewal", "Geo ID", "Dim Geography", "Geo ID") in rel_targets
     assert ("Fact Renewal", "RM ID", "Dim RM", "RM ID") in rel_targets
@@ -213,10 +211,7 @@ def test_dynamic_discovery_unprefixed_multiple_facts_and_generic_ids(tmp_path: P
         encoding="utf-8",
     )
     (unprefixed / "orders.csv").write_text(
-        "order_id,customer_id,product_id,amount\n"
-        "100,1,2,50.0\n"
-        "101,2,1,75.0\n"
-        "102,3,2,90.0\n",
+        "order_id,customer_id,product_id,amount\n100,1,2,50.0\n101,2,1,75.0\n102,3,2,90.0\n",
         encoding="utf-8",
     )
     bundle = load_multi_table_directory(
@@ -225,7 +220,10 @@ def test_dynamic_discovery_unprefixed_multiple_facts_and_generic_ids(tmp_path: P
         model_name="UnprefixedDemo",
     )
     assert bundle.primary_fact.table_name == "Orders"
-    rels = {(r.from_table, r.from_column, r.to_table, r.to_column) for r in bundle.model_spec.relationships}
+    rels = {
+        (r.from_table, r.from_column, r.to_table, r.to_column)
+        for r in bundle.model_spec.relationships
+    }
     assert ("Orders", "Customer ID", "Customers", "ID") in rels
     assert ("Orders", "Product ID", "Products", "ID") in rels
     # Generic 'id' PK must NOT cross-join customer_id -> Products.id or product_id -> Customers.id
@@ -291,4 +289,3 @@ def test_resolve_default_input_and_replace_output(tmp_path: Path) -> None:
     assert not (out_dir / "data" / "first.csv").exists()
     assert (out_dir / "SecondProj.pbip").is_file()
     assert (out_dir / "data" / "Fact_Renewal.csv").is_file()
-

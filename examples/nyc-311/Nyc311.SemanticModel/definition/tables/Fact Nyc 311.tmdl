@@ -74,6 +74,160 @@ table 'Fact Nyc 311'
 		sourceColumn: location
 		lineageTag: ea8c20e0-2433-56a6-9e80-cb157e7720d2
 
+	/// Inferred from type=text, distinct=3644
+	column Landmark
+		dataType: string
+		summarizeBy: none
+		sourceColumn: landmark
+		lineageTag: 823f0099-90a7-5311-9528-52f297b1d380
+
+	/// Inferred from type=text, distinct=2
+	column 'Facility Type'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: facility_type
+		lineageTag: 6b3041bd-7d36-5af6-b33d-50a3a4ef188b
+
+	/// Inferred from type=text, distinct=6
+	column Status
+		dataType: string
+		summarizeBy: none
+		sourceColumn: status
+		lineageTag: 9a0ef703-54a8-59f8-8783-69e25751fcea
+
+	/// Inferred from type=text, distinct=308
+	column 'Resolution Description'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: resolution_description
+		lineageTag: 1e26e2ff-7728-5842-9acf-3fc05ad74d24
+
+	/// Inferred from type=text, distinct=76
+	column 'Community Board'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: community_board
+		lineageTag: 59206d98-00d5-5efb-8286-322262bf9cc8
+
+	/// Inferred from type=text, distinct=78
+	column 'Police Precinct'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: police_precinct
+		lineageTag: 58778812-cbb8-5f97-8723-5d683dd25439
+
+	/// Inferred from type=text, distinct=5
+	column 'Open Data Channel Type'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: open_data_channel_type
+		lineageTag: b39a6ca7-ac76-5633-955c-d2b709fef486
+
+	/// Inferred from type=text, distinct=3
+	column 'Park Facility Name'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: park_facility_name
+		lineageTag: 5c4788d9-c02f-517d-b5cc-31c389ef73e3
+
+	/// Inferred from type=text, distinct=7
+	column 'Vehicle Type'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: vehicle_type
+		lineageTag: 0132817c-7dc0-5f95-96a8-e017a6371218
+
+	/// Inferred from type=text, distinct=377
+	column 'Taxi Pick Up Location'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: taxi_pick_up_location
+		lineageTag: c26a1277-981f-5e6b-bd35-bf9b8d2a657c
+
+	/// Inferred from type=text, distinct=47
+	column 'Bridge Highway Name'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: bridge_highway_name
+		lineageTag: 54cbefa4-0372-5789-a643-375bcad110d4
+
+	/// Inferred from type=text, distinct=47
+	column 'Bridge Highway Direction'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: bridge_highway_direction
+		lineageTag: 7511091a-0fd8-5cd6-bf8f-bfc70dfc014c
+
+	/// Inferred from type=text, distinct=21
+	column 'Road Ramp'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: road_ramp
+		lineageTag: 4411c2a1-1c86-58a8-8965-7df8b8b10203
+
+	/// Inferred from type=text, distinct=76
+	column 'Bridge Highway Segment'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: bridge_highway_segment
+		lineageTag: d770dac5-092a-5af7-8597-2315fd335d50
+
+	/// Inferred from type=int, distinct=211
+	column 'Incident Zip'
+		dataType: int64
+		summarizeBy: none
+		dataCategory: PostalCode
+		sourceColumn: incident_zip
+		lineageTag: 772a0635-3c71-548b-8c08-68c741a43554
+
+	/// Inferred from type=geo, distinct=51
+	column City
+		dataType: string
+		summarizeBy: none
+		dataCategory: City
+		sourceColumn: city
+		lineageTag: d05d538e-2482-5527-af3c-d50e2bd9c0e9
+
+	/// Inferred from type=geo, distinct=6
+	column Borough
+		dataType: string
+		summarizeBy: none
+		dataCategory: City
+		sourceColumn: borough
+		lineageTag: 04e2d078-98e5-5042-a4b9-2851a613b07d
+
+	/// Inferred from type=geo, distinct=6
+	column 'Park Borough'
+		dataType: string
+		summarizeBy: none
+		dataCategory: City
+		sourceColumn: park_borough
+		lineageTag: 1c599071-3773-533f-a2f5-dbf789e768e1
+
+	/// Inferred from type=geo, distinct=5
+	column 'Taxi Company Borough'
+		dataType: string
+		summarizeBy: none
+		dataCategory: City
+		sourceColumn: taxi_company_borough
+		lineageTag: dd49976f-1b0d-5e60-8a4e-7d93af3c1946
+
+	/// Inferred from type=geo, distinct=26987
+	column Latitude
+		dataType: string
+		summarizeBy: none
+		dataCategory: Latitude
+		sourceColumn: latitude
+		lineageTag: 4ca2d816-5b7c-524c-b8d5-9858224c395d
+
+	/// Inferred from type=geo, distinct=26987
+	column Longitude
+		dataType: string
+		summarizeBy: none
+		dataCategory: Longitude
+		sourceColumn: longitude
+		lineageTag: 4c9dabbd-e132-5062-9625-7b8cd6f295e0
+
 	/// Foreign key to Dim Agency.
 	column Agency
 		dataType: string
@@ -127,6 +281,6 @@ table 'Fact Nyc 311'
 		source =
 			let
 			    Source = Parquet.Document(File.Contents(SourcePath)),
-			    SelectedColumns = Table.SelectColumns(Source, {"unique_key", "created_date", "closed_date", "due_date", "resolution_action_updated_date", "council_district", "x_coordinate_state_plane", "y_coordinate_state_plane", "location", "agency", "agency_name", "complaint_type", "descriptor", "descriptor_2", "location_type"})
+			    SelectedColumns = Table.SelectColumns(Source, {"unique_key", "created_date", "closed_date", "due_date", "resolution_action_updated_date", "council_district", "x_coordinate_state_plane", "y_coordinate_state_plane", "location", "landmark", "facility_type", "status", "resolution_description", "community_board", "police_precinct", "open_data_channel_type", "park_facility_name", "vehicle_type", "taxi_pick_up_location", "bridge_highway_name", "bridge_highway_direction", "road_ramp", "bridge_highway_segment", "incident_zip", "city", "borough", "park_borough", "taxi_company_borough", "latitude", "longitude", "agency", "agency_name", "complaint_type", "descriptor", "descriptor_2", "location_type"})
 			in
 			    SelectedColumns

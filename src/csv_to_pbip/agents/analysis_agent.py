@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from csv_to_pbip.agents.base import AgentRunResult, BaseAgent
+from csv_to_pbip.agents.base import AgentRunResult, BaseAgent, extract_prompt_section
 from csv_to_pbip.agents.llm_client import LLMClient, get_mock_client
 from csv_to_pbip.governance import REDACTED_SOURCE
 from csv_to_pbip.specs.analysis import AnalysisSpec, CandidateKPI, ColumnAnalysis, ColumnRole
@@ -39,13 +39,15 @@ def apply_sanity_layer(analysis: AnalysisSpec, profile: ProfileSpec) -> Analysis
 
         # Rule 3: Non-numeric columns cannot be measures
         if role == "measure" and prof.inferred_type not in ("int", "decimal"):
-            new_role: ColumnRole = "date" if prof.inferred_type in ("date", "datetime") else "dimension"
+            new_role: ColumnRole = (
+                "date" if prof.inferred_type in ("date", "datetime") else "dimension"
+            )
             overrides.append(
                 f"{col_a.name}: measure -> {new_role} (inferred_type={prof.inferred_type})"
             )
             role = new_role
 
-        # Rule 4: PII columns must never be keys or measures
+        # Rule 4: PII columns must never be exposed as keys, measures, or dimensions
         if prof.is_pii and role in ("key", "measure", "dimension"):
             overrides.append(f"{col_a.name}: {role} -> ignore (PII flagged: {prof.pii_reason})")
             role = "ignore"
@@ -150,9 +152,7 @@ class AnalysisAgent(BaseAgent[AnalysisSpec]):
         if mock_client is not None and self.agent_name not in mock_client.handlers:
 
             def _mock_handler(_sys: str, user_prompt: str, _schema: type[BaseModel]) -> str:
-                marker = "PROFILE_JSON:\n"
-                raw = user_prompt.split(marker, 1)[1] if marker in user_prompt else user_prompt
-                raw = raw.split("\n\nPREVIOUS OUTPUT FAILED", 1)[0].strip()
+                raw = extract_prompt_section(user_prompt, "PROFILE_JSON:\n")
                 prof = ProfileSpec.model_validate_json(raw)
                 return build_deterministic_analysis_json(prof)
 
@@ -163,7 +163,9 @@ class AnalysisAgent(BaseAgent[AnalysisSpec]):
         # Never send unmasked data or local paths; ProfileSpec already masks PII and respects policy
         payload: dict[str, Any] = profile.model_dump()
         payload["source_path"] = REDACTED_SOURCE
-        user_prompt = f"Analyze this dataset profile.\n\nPROFILE_JSON:\n{json.dumps(payload, indent=2)}"
+        user_prompt = (
+            f"Analyze this dataset profile.\n\nPROFILE_JSON:\n{json.dumps(payload, indent=2)}"
+        )
         result = self.run_with_prompt(user_prompt)
         checked = apply_sanity_layer(result.spec, profile)
         return result.model_copy(update={"spec": checked})

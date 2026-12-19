@@ -7,7 +7,7 @@ from typing import Any
 
 import polars as pl
 
-from csv_to_pbip.governance import passes_luhn
+from csv_to_pbip.security.patterns import passes_luhn
 
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 PHONE_RE = re.compile(r"^(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}$")
@@ -15,9 +15,7 @@ INDIA_MOBILE_RE = re.compile(r"^(?:\+91[-.\s]?)?[6-9]\d{9}$")
 SSN_RE = re.compile(r"^(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}$")
 INDIA_PAN_RE = re.compile(r"^[A-Z]{5}\d{4}[A-Z]$")
 INDIA_AADHAAR_RE = re.compile(r"^[2-9]\d{3}[\s-]?\d{4}[\s-]?\d{4}$")
-IPV4_RE = re.compile(
-    r"^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$"
-)
+IPV4_RE = re.compile(r"^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$")
 CARD_CANDIDATE_RE = re.compile(r"^[\d\s-]{13,23}$")
 SECRET_TOKEN_RE = re.compile(
     r"^(?:AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})$"
@@ -44,44 +42,53 @@ _TRIVIAL_FINGERPRINT_VALUES = frozenset(
 )
 
 PII_NAME_PATTERNS: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"(?:^|_)(e?mail|email_address|mail_id)(?:$|_)", re.I), "column_name:email"),
     (
-        re.compile(r"(?:^|_)(phone|mobile|tel|telephone|cell|whatsapp|contact_no)(?:$|_)", re.I),
+        re.compile(r"(?:^|_)(e?mail|email_address|mail_id)(?:$|_)", re.IGNORECASE),
+        "column_name:email",
+    ),
+    (
+        re.compile(
+            r"(?:^|_)(phone|mobile|tel|telephone|cell|whatsapp|contact_no)(?:$|_)",
+            re.IGNORECASE,
+        ),
         "column_name:phone",
     ),
     (
         re.compile(
             r"(?:^|_)(ssn|social_security|sin|passport|national_id|aadhaar|aadhar|pan|pan_card|gst|gstin|tax_id|tin|ein|driver_licen[cs]e|licen[cs]e_no|licen[cs]e_number)(?:$|_)",
-            re.I,
+            re.IGNORECASE,
         ),
         "column_name:gov_id",
     ),
     (
         re.compile(
             r"(?:^|_)(first_name|last_name|full_name|customer_name|client_name|person_name|contact_name|user_name|username|patient_name|employee_name|emp_name|holder_name|policy_holder|insured_name|beneficiary|nominee|account_name|owner_name)(?:$|_)",
-            re.I,
+            re.IGNORECASE,
         ),
         "column_name:person_name",
     ),
     (
         re.compile(
             r"(?:^|_)(home_address|street_address|mailing_address|incident_address|billing_address|shipping_address|residential_address|address|street)(?:$|_)",
-            re.I,
+            re.IGNORECASE,
         ),
         "column_name:address",
     ),
     (
         re.compile(
             r"(?:^|_)(bank_account|account_number|acct_no|iban|swift|routing_number|ifsc|credit_card|card_number|cvv|password|passwd|secret|api_key|access_token)(?:$|_)",
-            re.I,
+            re.IGNORECASE,
         ),
         "column_name:financial_or_secret",
     ),
     (
-        re.compile(r"(?:^|_)(dob|date_of_birth|birth_date|birthdate|mrn|medical_record)(?:$|_)", re.I),
+        re.compile(
+            r"(?:^|_)(dob|date_of_birth|birth_date|birthdate|mrn|medical_record)(?:$|_)",
+            re.IGNORECASE,
+        ),
         "column_name:sensitive_personal",
     ),
-    (re.compile(r"(?:^|_)(ip_address|ipv4|ipv6)(?:$|_)", re.I), "column_name:network_id"),
+    (re.compile(r"(?:^|_)(ip_address|ipv4|ipv6)(?:$|_)", re.IGNORECASE), "column_name:network_id"),
 ]
 
 
@@ -117,7 +124,9 @@ def detect_pii(col_name: str, sample_values: list[str]) -> tuple[bool, str | Non
         ("value_pattern:ipv4", sum(1 for v in non_empty if IPV4_RE.match(v))),
     ]
     for reason, hits in checks:
-        threshold = 0.25 if reason in ("value_pattern:secret_token", "value_pattern:credit_card") else 0.5
+        threshold = (
+            0.25 if reason in ("value_pattern:secret_token", "value_pattern:credit_card") else 0.5
+        )
         if hits > 0 and hits / total >= threshold:
             return True, reason
 

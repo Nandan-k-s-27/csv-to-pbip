@@ -12,8 +12,22 @@ from pydantic import BaseModel, Field
 
 from csv_to_pbip.governance_fw.models import DataClassification, PolicyAction
 
-DEFAULT_GOVERNANCE_CONFIG = Path("config/governance.yaml")
-DEFAULT_SECURITY_CONFIG = Path("config/security.yaml")
+
+def _default_config_path(filename: str) -> Path:
+    """Resolve YAML config from CWD, repo root, or wheel-bundled package directory."""
+    candidates = (
+        Path("config") / filename,
+        Path(__file__).resolve().parents[3] / "config" / filename,
+        Path(__file__).resolve().parents[1] / "_config" / filename,
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return candidates[0]
+
+
+DEFAULT_GOVERNANCE_CONFIG = _default_config_path("governance.yaml")
+DEFAULT_SECURITY_CONFIG = _default_config_path("security.yaml")
 
 
 def _default_classification_actions() -> dict[DataClassification, PolicyAction]:
@@ -117,7 +131,7 @@ class SecurityConfig(BaseModel):
 
 def load_governance_config(path: Path | None = None) -> GovernanceConfig:
     """Load and validate GovernanceConfig from YAML (fails closed on invalid file)."""
-    target = path or DEFAULT_GOVERNANCE_CONFIG
+    target = path or _default_config_path("governance.yaml")
     if not target.is_file():
         return GovernanceConfig()
     raw: Any = yaml.safe_load(target.read_text(encoding="utf-8"))
@@ -130,7 +144,9 @@ def load_governance_config(path: Path | None = None) -> GovernanceConfig:
     norm_cols = {k.strip().lower(): v for k, v in cfg.column_policies.items()}
     norm_tenants = {
         tid: ov.model_copy(
-            update={"column_policies": {k.strip().lower(): v for k, v in ov.column_policies.items()}}
+            update={
+                "column_policies": {k.strip().lower(): v for k, v in ov.column_policies.items()}
+            }
         )
         for tid, ov in cfg.tenant_overrides.items()
     }
@@ -139,7 +155,7 @@ def load_governance_config(path: Path | None = None) -> GovernanceConfig:
 
 def load_security_config(path: Path | None = None) -> SecurityConfig:
     """Load and validate SecurityConfig from YAML."""
-    target = path or DEFAULT_SECURITY_CONFIG
+    target = path or _default_config_path("security.yaml")
     if not target.is_file():
         return SecurityConfig()
     raw: Any = yaml.safe_load(target.read_text(encoding="utf-8"))

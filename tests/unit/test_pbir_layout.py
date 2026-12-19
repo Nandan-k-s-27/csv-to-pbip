@@ -49,6 +49,26 @@ def test_layout_validator_catches_overlap_and_excess_visuals() -> None:
     assert not res.passed
     assert any("overlap" in e for e in res.errors)
 
+    many_visuals = [
+        VisualSpec(
+            id=f"c{i}",
+            title=f"C{i}",
+            visual_type="card",
+            grid=GridPosition(col=i % 12, row=i // 12, col_span=1, row_span=1),
+            bindings=[
+                FieldBinding(role="Values", entity="_Measures", property="M1", is_measure=True)
+            ],
+        )
+        for i in range(9)
+    ]
+    too_many = ReportSpec(
+        report_name="TooMany",
+        pages=[PageSpec(id="P1", display_name="P1", visuals=many_visuals)],
+    )
+    res_many = validate_report_layout(too_many)
+    assert not res_many.passed
+    assert any("max 8" in e for e in res_many.errors)
+
 
 def test_pbir_and_pbip_compile_and_schema_validate(tmp_path: Path) -> None:
     prof = ProfileSpec(
@@ -57,10 +77,51 @@ def test_pbir_and_pbip_compile_and_schema_validate(tmp_path: Path) -> None:
         row_count=100,
         column_count=4,
         columns=[
-            ColumnProfile(name="unique_key", original_name="unique_key", inferred_type="int", polars_dtype="Int64", row_count=100, null_count=0, null_pct=0.0, distinct_count=100, cardinality_ratio=1.0, is_pk_candidate=True),
-            ColumnProfile(name="created_date", original_name="created_date", inferred_type="datetime", polars_dtype="Datetime", row_count=100, null_count=0, null_pct=0.0, distinct_count=80, cardinality_ratio=0.8),
-            ColumnProfile(name="borough", original_name="borough", inferred_type="geo", polars_dtype="Utf8", row_count=100, null_count=0, null_pct=0.0, distinct_count=5, cardinality_ratio=0.05),
-            ColumnProfile(name="agency", original_name="agency", inferred_type="text", polars_dtype="Utf8", row_count=100, null_count=0, null_pct=0.0, distinct_count=6, cardinality_ratio=0.06),
+            ColumnProfile(
+                name="unique_key",
+                original_name="unique_key",
+                inferred_type="int",
+                polars_dtype="Int64",
+                row_count=100,
+                null_count=0,
+                null_pct=0.0,
+                distinct_count=100,
+                cardinality_ratio=1.0,
+                is_pk_candidate=True,
+            ),
+            ColumnProfile(
+                name="created_date",
+                original_name="created_date",
+                inferred_type="datetime",
+                polars_dtype="Datetime",
+                row_count=100,
+                null_count=0,
+                null_pct=0.0,
+                distinct_count=80,
+                cardinality_ratio=0.8,
+            ),
+            ColumnProfile(
+                name="borough",
+                original_name="borough",
+                inferred_type="geo",
+                polars_dtype="Utf8",
+                row_count=100,
+                null_count=0,
+                null_pct=0.0,
+                distinct_count=5,
+                cardinality_ratio=0.05,
+            ),
+            ColumnProfile(
+                name="agency",
+                original_name="agency",
+                inferred_type="text",
+                polars_dtype="Utf8",
+                row_count=100,
+                null_count=0,
+                null_pct=0.0,
+                distinct_count=6,
+                cardinality_ratio=0.06,
+            ),
         ],
     )
     client = MockClient()

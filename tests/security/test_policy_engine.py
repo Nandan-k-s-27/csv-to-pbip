@@ -43,7 +43,14 @@ def test_policy_engine_blocks_email_phone_tokenizes_id_allows_metrics() -> None:
             principal=principal,
             dataset_id="ds1",
             dataset_tenant_id="tenant_a",
-            requested_columns=["customer_id", "customer_name", "email", "phone_number", "city", "revenue"],
+            requested_columns=[
+                "customer_id",
+                "customer_name",
+                "email",
+                "phone_number",
+                "city",
+                "revenue",
+            ],
             purpose="analytics",
         ),
         cls_rep,
@@ -62,7 +69,9 @@ def test_policy_engine_default_deny_and_fail_closed() -> None:
     # Unknown role denied
     d_role = engine.evaluate(
         AccessRequest(
-            principal=Principal(user_id="u", role="hacker", tenant_id="t1", dataset_grants=frozenset({"ds1"})),
+            principal=Principal(
+                user_id="u", role="hacker", tenant_id="t1", dataset_grants=frozenset({"ds1"})
+            ),
             dataset_id="ds1",
             dataset_tenant_id="t1",
             requested_columns=["city"],
@@ -75,7 +84,9 @@ def test_policy_engine_default_deny_and_fail_closed() -> None:
     # Missing classification column blocked
     d_miss = engine.evaluate(
         AccessRequest(
-            principal=Principal(user_id="u", role="analyst", tenant_id="t1", dataset_grants=frozenset({"ds1"})),
+            principal=Principal(
+                user_id="u", role="analyst", tenant_id="t1", dataset_grants=frozenset({"ds1"})
+            ),
             dataset_id="ds1",
             dataset_tenant_id="t1",
             requested_columns=["unclassified_col"],
@@ -89,7 +100,9 @@ def test_policy_engine_default_deny_and_fail_closed() -> None:
     # Wildcard rejected
     d_star = engine.evaluate(
         AccessRequest(
-            principal=Principal(user_id="u", role="analyst", tenant_id="t1", dataset_grants=frozenset({"ds1"})),
+            principal=Principal(
+                user_id="u", role="analyst", tenant_id="t1", dataset_grants=frozenset({"ds1"})
+            ),
             dataset_id="ds1",
             dataset_tenant_id="t1",
             requested_columns=["*"],
@@ -102,7 +115,9 @@ def test_policy_engine_default_deny_and_fail_closed() -> None:
     # Disallowed purpose denied
     d_purp = engine.evaluate(
         AccessRequest(
-            principal=Principal(user_id="u", role="analyst", tenant_id="t1", dataset_grants=frozenset({"ds1"})),
+            principal=Principal(
+                user_id="u", role="analyst", tenant_id="t1", dataset_grants=frozenset({"ds1"})
+            ),
             dataset_id="ds1",
             dataset_tenant_id="t1",
             requested_columns=["city"],
@@ -115,7 +130,9 @@ def test_policy_engine_default_deny_and_fail_closed() -> None:
     # Reversible masking denied by ABAC
     d_rev = engine.evaluate(
         AccessRequest(
-            principal=Principal(user_id="u", role="admin", tenant_id="t1", dataset_grants=frozenset({"ds1"})),
+            principal=Principal(
+                user_id="u", role="admin", tenant_id="t1", dataset_grants=frozenset({"ds1"})
+            ),
             dataset_id="ds1",
             dataset_tenant_id="t1",
             requested_columns=["city"],
@@ -130,7 +147,9 @@ def test_policy_engine_default_deny_and_fail_closed() -> None:
     partial_cls = cls_rep.model_copy(update={"scan_status": "NOT_FULLY_SCANNED"})
     d_partial = engine.evaluate(
         AccessRequest(
-            principal=Principal(user_id="u", role="analyst", tenant_id="t1", dataset_grants=frozenset({"ds1"})),
+            principal=Principal(
+                user_id="u", role="analyst", tenant_id="t1", dataset_grants=frozenset({"ds1"})
+            ),
             dataset_id="ds1",
             dataset_tenant_id="t1",
             requested_columns=["city"],
@@ -145,7 +164,9 @@ def test_policy_engine_default_deny_and_fail_closed() -> None:
     bad_engine.config = None  # type: ignore[assignment]
     d_err = bad_engine.evaluate(
         AccessRequest(
-            principal=Principal(user_id="u", role="analyst", tenant_id="t1", dataset_grants=frozenset({"ds1"})),
+            principal=Principal(
+                user_id="u", role="analyst", tenant_id="t1", dataset_grants=frozenset({"ds1"})
+            ),
             dataset_id="ds1",
             dataset_tenant_id="t1",
             requested_columns=["city"],

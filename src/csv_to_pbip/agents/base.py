@@ -27,6 +27,19 @@ class AgentRunResult[T: BaseModel](BaseModel):
     prompt_version: str
 
 
+def extract_prompt_section(
+    user_prompt: str, marker: str, next_markers: tuple[str, ...] = ()
+) -> str:
+    """Extract a JSON section following marker up to the first matching stop marker."""
+    if marker not in user_prompt:
+        return user_prompt.strip()
+    raw = user_prompt.split(marker, 1)[1]
+    for stop in (*next_markers, "\n\nPREVIOUS OUTPUT FAILED"):
+        if stop in raw:
+            raw = raw.split(stop, 1)[0]
+    return raw.strip()
+
+
 class BaseAgent[T: BaseModel]:
     """Base class for structured-output agents with max 3 validation retries."""
 
@@ -46,6 +59,8 @@ class BaseAgent[T: BaseModel]:
 
     def run_with_prompt(self, user_prompt: str) -> AgentRunResult[T]:
         """Execute prompt -> LLM -> Pydantic validation -> repair loop (max 3 retries)."""
+        if self.max_retries < 0:
+            raise ValueError(f"max_retries must be >= 0, got {self.max_retries}")
         system_prompt = self.load_system_prompt()
         current_prompt = user_prompt
         total_in = 0

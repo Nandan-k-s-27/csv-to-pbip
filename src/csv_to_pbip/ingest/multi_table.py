@@ -9,11 +9,6 @@ from typing import Any, Literal
 
 import polars as pl
 
-from csv_to_pbip.agents.model_agent import (
-    _build_dim_date_table,
-    _infer_data_category,
-    _to_tmdl_type,
-)
 from csv_to_pbip.ingest.cleaner import clean_dataframe
 from csv_to_pbip.ingest.loaders import load_dataset
 from csv_to_pbip.ingest.profiler import profile_dataframe
@@ -25,6 +20,15 @@ from csv_to_pbip.specs.model import (
     RelationshipSpec,
     SummarizeBy,
     TableSpec,
+)
+from csv_to_pbip.specs.model_helpers import (
+    build_dim_date_table as _build_dim_date_table,
+)
+from csv_to_pbip.specs.model_helpers import (
+    infer_data_category as _infer_data_category,
+)
+from csv_to_pbip.specs.model_helpers import (
+    to_tmdl_type as _to_tmdl_type,
 )
 from csv_to_pbip.specs.profile import ColumnProfile, ProfileSpec
 
@@ -66,7 +70,9 @@ _NON_ADDITIVE_TOKENS = (
     "days_",
     "_days",
 )
-_CANONICAL_DATE_MAP: dict[str, tuple[str, str | None, str | None, SummarizeBy, bool, str | None]] = {
+_CANONICAL_DATE_MAP: dict[
+    str, tuple[str, str | None, str | None, SummarizeBy, bool, str | None]
+] = {
     "date": ("Date", "yyyy-MM-dd", "Time", "none", False, None),
     "year": ("Year", "0", None, "none", False, None),
     "quarter": ("Quarter", None, None, "none", False, None),
@@ -121,9 +127,7 @@ def discover_table_files(directory: Path) -> list[Path]:
         key=lambda p: p.name.lower(),
     )
     if not files:
-        raise ValueError(
-            f"No supported dataset files (.csv, .tsv, .parquet) found in {directory}"
-        )
+        raise ValueError(f"No supported dataset files (.csv, .tsv, .parquet) found in {directory}")
     return files
 
 
@@ -172,9 +176,7 @@ def _pick_pk_column(table: DiscoveredTable) -> str | None:
     ]
     if preferred:
         # Prefer exact id / _id / _key surrogate keys first
-        exact_id = [
-            c for c in preferred if c.name == "id" or c.name.endswith(("_id", "_key"))
-        ]
+        exact_id = [c for c in preferred if c.name == "id" or c.name.endswith(("_id", "_key"))]
         return (exact_id[0] if exact_id else preferred[0]).name
     return candidates[0].name
 
@@ -293,7 +295,9 @@ def _dtypes_compatible(left: pl.DataType, right: pl.DataType) -> bool:
     return bool(left == pl.Date and right == pl.Date)
 
 
-def _overlap_stats(fact_df: pl.DataFrame, fact_col: str, dim_df: pl.DataFrame, dim_col: str) -> tuple[int, int, int, float]:
+def _overlap_stats(
+    fact_df: pl.DataFrame, fact_col: str, dim_df: pl.DataFrame, dim_col: str
+) -> tuple[int, int, int, float]:
     f_vals = set(fact_df.get_column(fact_col).drop_nulls().to_list())
     d_vals = set(dim_df.get_column(dim_col).drop_nulls().to_list())
     if not f_vals:
@@ -634,21 +638,23 @@ def load_multi_table_directory(
         resolved_kinds[best_idx] = "fact"
 
     tables: list[DiscoveredTable] = []
-    for (path, table_name, _orig_kind, cleaned_df, clog), kind in zip(
+    for (path, raw_table_name, _orig_kind, raw_cleaned_df, clog), kind in zip(
         raw_entries, resolved_kinds, strict=True
     ):
         final_kind: DiscoveredKind = kind or "dimension"
+        table_df = raw_cleaned_df
+        resolved_name = raw_table_name
         date_col: str | None = None
         date_id_col: str | None = None
         if final_kind == "date":
-            norm_df, date_col, date_id_col = _normalize_date_table(cleaned_df)
+            norm_df, date_col, date_id_col = _normalize_date_table(table_df)
             if date_col is None:
                 final_kind = "dimension"
             else:
-                cleaned_df = norm_df
-                table_name = "Dim Date"
+                table_df = norm_df
+                resolved_name = "Dim Date"
         prof = profile_dataframe(
-            cleaned_df,
+            table_df,
             dataset_name=path.stem,
             source_path=source_path_default,
             include_sample_rows=include_sample_rows,
@@ -657,9 +663,9 @@ def load_multi_table_directory(
             DiscoveredTable(
                 path=path,
                 source_file=path.name,
-                table_name=table_name,
+                table_name=resolved_name,
                 table_kind=final_kind,
-                cleaned_df=cleaned_df,
+                cleaned_df=table_df,
                 cleaning_log=clog,
                 profile=prof,
                 date_col=date_col,
@@ -681,7 +687,11 @@ def load_multi_table_directory(
         fact_modified = False
         active_date_rel_added = False
 
-        if date_table is not None and date_table.date_id_col is not None and date_table.date_col is not None:
+        if (
+            date_table is not None
+            and date_table.date_id_col is not None
+            and date_table.date_col is not None
+        ):
             id_col = date_table.date_id_col
             date_map_df = date_table.cleaned_df.select(
                 pl.col(id_col).cast(pl.Int64).alias(id_col),
@@ -697,12 +707,19 @@ def load_multi_table_directory(
                     if overlap == 0 or ratio < 0.5:
                         continue
                     derived_col = _derive_date_col_name(fcol, set(fact.cleaned_df.columns))
+                    fact_dtype = fact.cleaned_df.schema[fcol]
+                    join_df = (
+                        fact.cleaned_df.with_columns(pl.col(fcol).cast(pl.Int64).alias("__fk_i64"))
+                        if fact_dtype != pl.Int64
+                        else fact.cleaned_df.with_columns(pl.col(fcol).alias("__fk_i64"))
+                    )
                     fact.cleaned_df = (
-                        fact.cleaned_df.join(
-                            date_map_df.rename({id_col: fcol}),
-                            on=fcol,
+                        join_df.join(
+                            date_map_df.rename({id_col: "__fk_i64"}),
+                            on="__fk_i64",
                             how="left",
                         )
+                        .drop("__fk_i64")
                         .rename({"__mapped_date": derived_col})
                     )
                     fact.fk_cols.add(fcol)
@@ -820,9 +837,7 @@ def load_multi_table_directory(
     for idx, (fact, fcol, to_tbl, to_col_src, is_active, diag) in enumerate(rel_candidates):
         from_disp = col_display_by_src[fact.table_name][fcol]
         to_disp = "Date" if to_tbl == "Dim Date" else col_display_by_src[to_tbl][to_col_src]
-        rel_name = (
-            f"rel_{idx}_{fact.table_name.replace(' ', '_')}_{to_tbl.replace(' ', '_')}"
-        )
+        rel_name = f"rel_{idx}_{fact.table_name.replace(' ', '_')}_{to_tbl.replace(' ', '_')}"
         relationships.append(
             RelationshipSpec(
                 name=rel_name,

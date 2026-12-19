@@ -31,14 +31,17 @@ class ParquetLoadStats:
     metadata_entries: dict[str, str] = field(default_factory=dict)
 
 
-def read_parquet_metadata(path: Path) -> dict[str, str]:
-    """Read Parquet key-value metadata safely as decoded strings (never executed)."""
-    pf = pq.ParquetFile(path)
+def _decode_arrow_metadata(pf: pq.ParquetFile) -> dict[str, str]:
     raw_meta = pf.schema_arrow.metadata or {}
     return {
         k.decode("utf-8", errors="replace"): v.decode("utf-8", errors="replace")
         for k, v in raw_meta.items()
     }
+
+
+def read_parquet_metadata(path: Path) -> dict[str, str]:
+    """Read Parquet key-value metadata safely as decoded strings (never executed)."""
+    return _decode_arrow_metadata(pq.ParquetFile(path))
 
 
 def iter_parquet_batches(
@@ -58,7 +61,7 @@ def iter_parquet_batches(
     if stats is not None:
         stats.schema = schema_res
         stats.total_file_rows = int(pf.metadata.num_rows)
-        stats.metadata_entries = read_parquet_metadata(path)
+        stats.metadata_entries = _decode_arrow_metadata(pf)
 
     total_rows = 0
     for record_batch in pf.iter_batches(batch_size=batch_rows):

@@ -66,9 +66,16 @@ def test_sql_ast_validator_and_query_service(tmp_path: Path) -> None:
         classification=cls_rep,
     )
     principal = Principal(
-        user_id="bot", role="ai_agent", tenant_id="t1", agent_id="bot", is_agent=True, dataset_grants=frozenset({"ds_q"})
+        user_id="bot",
+        role="ai_agent",
+        tenant_id="t1",
+        agent_id="bot",
+        is_agent=True,
+        dataset_grants=frozenset({"ds_q"}),
     )
-    rows = qsvc.execute_approved_query(principal, "ds_q", "SELECT city, SUM(revenue) AS rev FROM approved_data GROUP BY city")
+    rows = qsvc.execute_approved_query(
+        principal, "ds_q", "SELECT city, SUM(revenue) AS rev FROM approved_data GROUP BY city"
+    )
     assert rows == [{"city": "Pune", "rev": 100.0}]
 
     with pytest.raises(PermissionError):

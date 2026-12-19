@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Iterable
 from typing import Literal
 
@@ -53,30 +54,10 @@ class DatasetProfileReport(BaseModel):
     potential_sensitive_columns: list[str] = Field(default_factory=list)
 
 
-_SENSITIVE_NAME_HINTS = (
-    "email",
-    "phone",
-    "mobile",
-    "aadhaar",
-    "aadhar",
-    "pan",
-    "passport",
-    "ssn",
-    "tax",
-    "salary",
-    "bank",
-    "account",
-    "card",
-    "cvv",
-    "password",
-    "secret",
-    "token",
-    "api_key",
-    "address",
-    "dob",
-    "birth",
-    "name",
-    "ip",
+_SENSITIVE_NAME_HINTS_RE = re.compile(
+    r"(?:^|[^a-z0-9])(email|phone|mobile|aadhaar|aadhar|pan|passport|ssn|tax|salary|bank|"
+    r"account|card|cvv|password|secret|token|api_key|address|dob|birth|name|ip)(?:$|[^a-z0-9])",
+    re.IGNORECASE,
 )
 
 
@@ -143,17 +124,18 @@ def profile_batches(
             invalid_counts[col] += count_invalid_format_values(col, series)
 
             non_null = series.drop_nulls()
+            str_values = non_null.cast(pl.Utf8).to_list()
             if not distinct_overflow[col]:
                 seen_col = distinct_hashes[col]
-                for raw in non_null.cast(pl.Utf8).to_list():
-                    vh = hashlib.sha256(str(raw).encode("utf-8", errors="replace")).hexdigest()[:16]
+                for raw in str_values:
+                    vh = hashlib.sha256(raw.encode("utf-8", errors="replace")).hexdigest()[:16]
                     seen_col.add(vh)
                     if len(seen_col) >= max_distinct_track:
                         distinct_overflow[col] = True
                         break
 
-            for raw in non_null.cast(pl.Utf8).to_list():
-                b = _length_bucket(len(str(raw)))
+            for raw in str_values:
+                b = _length_bucket(len(raw))
                 len_buckets[col][b] = len_buckets[col].get(b, 0) + 1
 
             if series.dtype.is_numeric() and non_null.len() > 0:
@@ -178,7 +160,7 @@ def profile_batches(
             or low.endswith(("_id", "_key", "_number", "_no", "_code"))
             or (total_rows > 1 and nulls == 0 and ratio >= 0.99)
         )
-        if any(h in low for h in _SENSITIVE_NAME_HINTS):
+        if _SENSITIVE_NAME_HINTS_RE.search(col):
             potential_sensitive.append(col)
         col_reports.append(
             ColumnProfileReport(
@@ -198,7 +180,9 @@ def profile_batches(
             )
         )
 
-    drift = detect_schema_drift(previous_schema, col_dtypes) if previous_schema is not None else None
+    drift = (
+        detect_schema_drift(previous_schema, col_dtypes) if previous_schema is not None else None
+    )
     return DatasetProfileReport(
         dataset_id=dataset_id,
         file_format=file_format,

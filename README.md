@@ -59,6 +59,12 @@ uv run csv-to-pbip validate examples/nyc-311
 
 # Deterministically profile a dataset without calling an LLM
 uv run csv-to-pbip profile examples/sample.csv --out output/profile.json
+
+# Run the end-to-end zero-trust governance scan (ingestion, profiling, classification, policy)
+uv run csv-to-pbip govern examples/sample.csv --role analyst --purpose analytics
+
+# Verify SHA-256 hash-chain integrity and summarize governance audit metrics
+uv run csv-to-pbip audit --format markdown
 ```
 
 ## Evaluation Results (`--mock` Mode)
@@ -67,13 +73,13 @@ Results from `uv run python evals/run_evals.py` across 5 benchmark datasets (`ev
 
 | Dataset | Schema Valid | TMDL Valid | DAX Lint | Role Accuracy | Measures | Cost (USD) | Latency (ms) |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `ecommerce_orders` | PASS | PASS | PASS | 71.4% | 9 | \$0.0000 | 381.8 |
-| `nyc_311_sample` | PASS | PASS | PASS | 44.4% | 9 | \$0.0000 | 304.9 |
-| `nyc_tlc_sample` | PASS | PASS | PASS | 55.6% | 12 | \$0.0000 | 353.1 |
-| `saas_subscriptions` | PASS | PASS | PASS | 71.4% | 7 | \$0.0000 | 445.7 |
-| `support_tickets` | PASS | PASS | PASS | 100.0% | 11 | \$0.0000 | 360.4 |
+| `ecommerce_orders` | PASS | PASS | PASS | 71.4% | 9 | \$0.0000 | 1892.7 |
+| `nyc_311_sample` | PASS | PASS | PASS | 44.4% | 9 | \$0.0000 | 1615.5 |
+| `nyc_tlc_sample` | PASS | PASS | PASS | 55.6% | 12 | \$0.0000 | 1784.6 |
+| `saas_subscriptions` | PASS | PASS | PASS | 71.4% | 7 | \$0.0000 | 1858.6 |
+| `support_tickets` | PASS | PASS | PASS | 100.0% | 11 | \$0.0000 | 1834.5 |
 
-Aggregate metrics (`--mock`): **100.0%** schema validity, **100.0%** TMDL structural parse rate, **100.0%** DAX lint pass rate, **68.6%** average column-role accuracy vs. hand labels, **369.17 ms** average latency.
+Aggregate metrics (`--mock`): **100.0%** schema validity, **100.0%** TMDL structural parse rate, **100.0%** DAX lint pass rate, **68.6%** average column-role accuracy vs. hand labels, **1797.17 ms** average latency.
 
 ## Dataset Sources & Licenses
 
@@ -86,6 +92,8 @@ See [data/SOURCES.md](data/SOURCES.md) for full provenance, retrieval dates, and
 
 - [Architecture](docs/architecture.md)
 - [Data Governance & AI Breach Protection](docs/DATA_GOVERNANCE.md)
+- [AI Data Governance Framework](docs/AI_DATA_GOVERNANCE_FRAMEWORK.md)
+- [Governance & Security Policies](config/governance.yaml) (`config/security.yaml`)
 - [Known Gaps & Limitations](docs/KNOWN_GAPS.md)
 - [Fabric Deployment Runbook](docs/runbook.md)
 - [Vendored Schema Versions](schemas/VERSIONS.md)

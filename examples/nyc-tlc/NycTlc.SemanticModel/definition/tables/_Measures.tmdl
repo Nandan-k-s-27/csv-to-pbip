@@ -57,25 +57,25 @@ table _Measures
 		lineageTag: 9459cda5-7c5f-588d-ab03-d9e0a4014079
 
 	/// Year-to-date Total Vendorid.
-	measure 'Total Vendorid YTD' = TOTALYTD([Total Vendorid], 'Dim Date'[Date])
+	measure 'Total Vendorid YTD' = IF(ISFILTERED('Dim Date'), TOTALYTD([Total Vendorid], 'Dim Date'[Date]), VAR _LatestDate = MAXX(FILTER(VALUES('Dim Date'[Date]), NOT(ISBLANK([Total Vendorid]))), 'Dim Date'[Date]) RETURN IF(ISBLANK(_LatestDate), BLANK(), CALCULATE(TOTALYTD([Total Vendorid], 'Dim Date'[Date]), 'Dim Date'[Date] <= _LatestDate)))
 		formatString: #,0
 		displayFolder: Time Intelligence
 		lineageTag: b3c602e2-b99a-5d6b-a459-4cc044c5c20d
 
 	/// Month-to-date Total Vendorid.
-	measure 'Total Vendorid MTD' = TOTALMTD([Total Vendorid], 'Dim Date'[Date])
+	measure 'Total Vendorid MTD' = IF(ISFILTERED('Dim Date'), TOTALMTD([Total Vendorid], 'Dim Date'[Date]), VAR _LatestDate = MAXX(FILTER(VALUES('Dim Date'[Date]), NOT(ISBLANK([Total Vendorid]))), 'Dim Date'[Date]) RETURN IF(ISBLANK(_LatestDate), BLANK(), CALCULATE(TOTALMTD([Total Vendorid], 'Dim Date'[Date]), 'Dim Date'[Date] <= _LatestDate)))
 		formatString: #,0
 		displayFolder: Time Intelligence
 		lineageTag: dceb891e-3ba5-5f5a-90eb-f13774b950ee
 
 	/// Prior year Total Vendorid.
-	measure 'Total Vendorid PY' = CALCULATE([Total Vendorid], SAMEPERIODLASTYEAR('Dim Date'[Date]))
+	measure 'Total Vendorid PY' = IF(ISFILTERED('Dim Date'), CALCULATE([Total Vendorid], SAMEPERIODLASTYEAR('Dim Date'[Date])), VAR _LatestDate = MAXX(FILTER(VALUES('Dim Date'[Date]), NOT(ISBLANK([Total Vendorid]))), 'Dim Date'[Date]) RETURN IF(ISBLANK(_LatestDate), BLANK(), CALCULATE([Total Vendorid], DATESBETWEEN('Dim Date'[Date], DATE(YEAR(_LatestDate) - 1, 1, 1), EDATE(_LatestDate, -12)))))
 		formatString: #,0
 		displayFolder: Time Intelligence
 		lineageTag: 8e008904-1988-5a26-96fd-60f27f5c1860
 
 	/// Year-over-year percentage change for Total Vendorid.
-	measure 'Total Vendorid YoY %' = VAR CurrentVal = [Total Vendorid] VAR PriorVal = CALCULATE([Total Vendorid], SAMEPERIODLASTYEAR('Dim Date'[Date])) RETURN DIVIDE(CurrentVal - PriorVal, PriorVal, BLANK())
+	measure 'Total Vendorid YoY %' = IF(ISFILTERED('Dim Date'), VAR CurrentVal = [Total Vendorid] VAR PriorVal = CALCULATE([Total Vendorid], SAMEPERIODLASTYEAR('Dim Date'[Date])) RETURN DIVIDE(CurrentVal - PriorVal, PriorVal, BLANK()), VAR _LatestDate = MAXX(FILTER(VALUES('Dim Date'[Date]), NOT(ISBLANK([Total Vendorid]))), 'Dim Date'[Date]) VAR CurrentVal = IF(ISBLANK(_LatestDate), BLANK(), CALCULATE([Total Vendorid], DATESBETWEEN('Dim Date'[Date], DATE(YEAR(_LatestDate), 1, 1), _LatestDate))) VAR PriorVal = IF(ISBLANK(_LatestDate), BLANK(), CALCULATE([Total Vendorid], DATESBETWEEN('Dim Date'[Date], DATE(YEAR(_LatestDate) - 1, 1, 1), EDATE(_LatestDate, -12)))) RETURN DIVIDE(CurrentVal - PriorVal, PriorVal, BLANK()))
 		formatString: 0.0%
 		displayFolder: Time Intelligence
 		lineageTag: 31763ddc-77bc-5db6-9666-dbc0db92d28d

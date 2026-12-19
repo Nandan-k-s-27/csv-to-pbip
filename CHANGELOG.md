@@ -2,6 +2,19 @@
 
 All notable changes to `csv-to-pbip` are documented in this file.
 
+## [1.0.4] - 2026-12-19
+### Added
+- Multi-table star-schema ingestion (`input/source/`, `input/star_schema/`, single active `output/` layout), deterministic relationship discovery, and zero-leakage governance modes (`strict`, `zero_knowledge`, `airgap`, `standard`) with outbound DLP egress firewall and schema pseudonymization.
+- End-to-end AI data governance framework (`config/governance.yaml`, `config/security.yaml`), `csv-to-pbip govern` and `csv-to-pbip audit` CLI commands, streaming ingestion/profiling, Presidio/builtin PII detection, RBAC/ABAC policy engine, AST-validated DuckDB query service, prompt-injection quarantine, hash-chained audit logging, and `tests/security/` suite.
+- Regression test suite covering security, compiler, validator, governance, and ingestion hardening fixes.
+
+### Fixed & Hardened
+- **Compiler & Validator Safety**: Rejected path traversal / reserved names in PBIR page & visual IDs, sanitized TMDL `formatString`/`displayFolder`/`dataCategory` newlines to prevent line injection, rejected colliding sanitized TMDL filenames, fixed DAX `]` bracket escaping across all patterns, validated positive finite `sla_hours`, updated DAX linter for escaped `''`/`]]` and comments, and fixed TMDL/integrity parsing edge cases (quoted `.` and `=`, per-table `isKey` tracking, duplicate measures, invalid JSON, missing `pageOrder` / `activePageName`).
+- **Pipeline Safety & Correctness**: Executed output security validation before writing PBIP artifacts, staged compile/validation in a temporary directory for atomic replacement while preserving `audit_chain.jsonl`, hardened `_clear_output_directory` against ancestor/repo directory wipes, fixed `.tsv` format detection, computed directory SHA-256 input hashes, exposed `--sample-rows/--no-sample-rows` toggles, and fixed `evals/run_evals.py` to evaluate role accuracy from a single governed pipeline run (eliminating unredacted LLM calls and double API cost).
+- **Governance, Security & Ingestion**: Fixed `PolicyEnforcementEngine` fail-closed error handling and tenant `default_action` precedence, enforced real DuckDB query timeouts (`con.interrupt()`) and trailing-comment-safe SQL wrapping, routed `SecureDataAgent` prompts through outbound DLP, failed closed on corrupt audit tail entries with thread-safe locking and single-pass Markdown-escaped reporting, fixed short tenant ID output scanning, multiline/case-insensitive prompt-injection quarantine, word-boundary Presidio context and profiler name hints, collision-safe duplicate header deduplication, BOM-only `.tsv` handling, trailing blank-line CSV scan tracking, and non-`Int64` multi-table date surrogate FK joins.
+- **Agents & Heuristics**: Fixed `model_agent.normalize_model_spec` in-place mutation, preserved overflow dimension columns beyond 6, stopped emitting orphan `Dim Date` tables, fixed geo/end-date substring false positives, fixed `report_agent` dimension bindings when `Dim Date` is absent, and reused `httpx.Client` without `assert` in `GeminiClient`.
+- **Packaging, CI & Cleanup**: Extracted shared `compilers/quoting.py`, `specs/model_helpers.py`, and `security/patterns.py` (breaking `ingest -> agents` coupling and syncing PII/Luhn regexes); removed dead helpers (`anonymize_analysis`, `deanonymize_analysis`, `self._anonymizer`, `CANDIDATE_ENCODINGS`, `ChunkLoadStats.sample_errors`, `PORTAL_URL`, unused `tmdl_writer` exports); bundled `schemas/` and `config/` in wheel builds; resolved CWD-independent YAML/schema defaults; fixed all `mypy` errors across `tests/`; standardized formatting with `ruff format`; expanded CI (`ruff format --check`, `mypy src tests evals scripts`) and release tag/test checks; updated `.env.example`, `.pre-commit-config.yaml`, docs, and regenerated `examples/nyc-311` and `examples/nyc-tlc`. Replaced `examples/sample.csv` with the 100-row healthcare visits sample dataset (LF endings).
+
 ## [1.0.3] - 2026-12-19
 - Added `opentelemetry` / `opentelemetry.*` to `[[tool.mypy.overrides]]` (`ignore_missing_imports = true`) so strict `mypy` passes in CI after `uv.lock` dropped the transitive `opentelemetry-api` package from the removed `anthropic` dependency.
 - Hardened ingestion, DAX/TMDL/PBIR compilers, validators, and evals, and synced `uv.lock` with `pyproject.toml`.
@@ -40,7 +53,7 @@ All notable changes to `csv-to-pbip` are documented in this file.
 - Added `ModelAgent` (star schema + `Dim Date`), Power Query M generator (`SourcePath` parameter), Jinja2 TMDL compiler, and TMDL round-trip structural validator.
 
 ## [0.3.0] - 2026-12-04
-- Added Pydantic specs (`AnalysisSpec`, `ModelSpec`, `MeasureSetSpec`, `ReportSpec`), `GeminiClient` + `MockClient`, `BaseAgent` retry loop, and `AnalysisAgent` with deterministic sanity layer.
+- Added Pydantic specs (`AnalysisSpec`, `ModelSpec`, `MeasureSetSpec`, `ReportSpec`), LLM client + `MockClient`, `BaseAgent` retry loop, and `AnalysisAgent` with deterministic sanity layer.
 
 ## [0.2.0] - 2026-12-04
 - Added deterministic CSV/TSV/Parquet loaders, PII detection & masking, dataset profiler (`ProfileSpec`), data cleaner, and NYC 311 / NYC TLC fetch scripts.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -56,6 +57,7 @@ class AccessLogger:
 
     def __init__(self, log_path: Path = Path("audit/governance_events.jsonl")) -> None:
         self.log_path = log_path
+        self._lock = threading.Lock()
         self._last_hash = self._read_tail_hash()
 
     def _read_tail_hash(self) -> str:
@@ -65,22 +67,30 @@ class AccessLogger:
         if not lines:
             return GENESIS_HASH
         try:
-            last: dict[str, Any] = json.loads(lines[-1])
-            return str(last.get("entry_hash", GENESIS_HASH))
-        except json.JSONDecodeError:
-            return GENESIS_HASH
+            last: Any = json.loads(lines[-1])
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(
+                f"Audit log '{self.log_path}' has a corrupt tail entry; refusing to fork hash chain."
+            ) from exc
+        entry_hash = last.get("entry_hash") if isinstance(last, dict) else None
+        if not isinstance(entry_hash, str):
+            raise RuntimeError(
+                f"Audit log '{self.log_path}' tail entry is missing 'entry_hash'; refusing to fork hash chain."
+            )
+        return entry_hash
 
     def log(self, event: AuditEvent) -> AuditEvent:
         """Seal event with prev_hash + entry_hash and append atomically to JSONL log."""
-        self.log_path.parent.mkdir(parents=True, exist_ok=True)
-        sealed_dict = event.model_dump()
-        sealed_dict["prev_hash"] = self._last_hash
-        sealed_dict["entry_hash"] = _compute_entry_hash(sealed_dict)
-        sealed = AuditEvent.model_validate(sealed_dict)
-        with self.log_path.open("a", encoding="utf-8") as fh:
-            fh.write(sealed.model_dump_json() + "\n")
-        self._last_hash = sealed.entry_hash
-        return sealed
+        with self._lock:
+            self.log_path.parent.mkdir(parents=True, exist_ok=True)
+            sealed_dict = event.model_dump()
+            sealed_dict["prev_hash"] = self._last_hash
+            sealed_dict["entry_hash"] = _compute_entry_hash(sealed_dict)
+            sealed = AuditEvent.model_validate(sealed_dict)
+            with self.log_path.open("a", encoding="utf-8") as fh:
+                fh.write(sealed.model_dump_json() + "\n")
+            self._last_hash = sealed.entry_hash
+            return sealed
 
 
 def verify_audit_chain(log_path: Path) -> tuple[bool, int, str]:

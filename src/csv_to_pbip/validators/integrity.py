@@ -19,6 +19,18 @@ class IntegrityResult(BaseModel):
     errors: list[str] = Field(default_factory=list)
 
 
+def _load_json_dict(path: Path, errors: list[str]) -> dict[str, Any] | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        errors.append(f"Invalid JSON in {path.name}: {exc}")
+        return None
+    if not isinstance(data, dict):
+        errors.append(f"Expected JSON object in {path.name}")
+        return None
+    return data
+
+
 def validate_pbip_integrity(
     pbip_dir: Path,
     tmdl_result: TmdlParseResult | None = None,
@@ -39,25 +51,40 @@ def validate_pbip_integrity(
     # Check definition.pbir -> SemanticModel link
     pbir_path = rep_dir / "definition.pbir"
     if pbir_path.is_file():
-        pbir_data: dict[str, Any] = json.loads(pbir_path.read_text(encoding="utf-8"))
-        by_path = pbir_data.get("datasetReference", {}).get("byPath", {}).get("path")
-        if isinstance(by_path, str):
-            target = (rep_dir / by_path).resolve()
-            if not target.is_dir():
-                errors.append(f"definition.pbir points to missing SemanticModel: {by_path}")
+        pbir_data = _load_json_dict(pbir_path, errors)
+        if pbir_data is not None:
+            by_path = pbir_data.get("datasetReference", {}).get("byPath", {}).get("path")
+            if isinstance(by_path, str):
+                target = (rep_dir / by_path).resolve()
+                if not target.is_dir():
+                    errors.append(f"definition.pbir points to missing SemanticModel: {by_path}")
+                elif target != sm_dir.resolve():
+                    errors.append(
+                        f"definition.pbir points to '{by_path}', expected '{sm_dir.name}'"
+                    )
 
     tmdl_res = tmdl_result if tmdl_result is not None else parse_and_validate_tmdl(sm_dir)
     if tmdl_result is None and not tmdl_res.passed:
         errors.extend(tmdl_res.errors)
 
-    # Check duplicate page IDs and visual IDs; verify every visual field binding
+    measures_sets = {t: set(ms) for t, ms in tmdl_res.measures_by_table.items()}
+    columns_sets = {t: set(cs) for t, cs in tmdl_res.columns_by_table.items()}
+
+    # Check duplicate/missing page IDs and visual IDs; verify every visual field binding
     pages_dir = rep_dir / "definition" / "pages"
     pages_meta_path = pages_dir / "pages.json"
     if pages_meta_path.is_file():
-        pages_meta: dict[str, Any] = json.loads(pages_meta_path.read_text(encoding="utf-8"))
-        page_order = pages_meta.get("pageOrder", [])
-        if len(page_order) != len(set(page_order)):
-            errors.append("Duplicate page IDs in pages.json pageOrder")
+        pages_meta = _load_json_dict(pages_meta_path, errors)
+        if pages_meta is not None:
+            page_order = pages_meta.get("pageOrder", [])
+            if len(page_order) != len(set(page_order)):
+                errors.append("Duplicate page IDs in pages.json pageOrder")
+            for pid in page_order:
+                if not (pages_dir / str(pid) / "page.json").is_file():
+                    errors.append(f"pages.json pageOrder references missing page '{pid}'")
+            active_page = pages_meta.get("activePageName")
+            if active_page is not None and active_page not in page_order:
+                errors.append(f"pages.json activePageName '{active_page}' is not in pageOrder")
 
     fields_checked = 0
     if pages_dir.is_dir():
@@ -67,7 +94,9 @@ def validate_pbip_integrity(
                 continue
             seen_visual_names: set[str] = set()
             for v_json in sorted(visuals_dir.glob("*/visual.json")):
-                v_data: dict[str, Any] = json.loads(v_json.read_text(encoding="utf-8"))
+                v_data = _load_json_dict(v_json, errors)
+                if v_data is None:
+                    continue
                 v_name = v_data.get("name", "")
                 if v_name in seen_visual_names:
                     errors.append(f"Page '{page_dir.name}': duplicate visual name '{v_name}'")
@@ -82,7 +111,7 @@ def validate_pbip_integrity(
                             entity = m.get("Expression", {}).get("SourceRef", {}).get("Entity", "")
                             prop = m.get("Property", "")
                             fields_checked += 1
-                            if prop not in tmdl_res.measures_by_table.get(entity, []):
+                            if prop not in measures_sets.get(entity, set()):
                                 errors.append(
                                     f"Visual '{v_name}' references missing measure '{entity}[{prop}]'"
                                 )
@@ -91,7 +120,7 @@ def validate_pbip_integrity(
                             entity = c.get("Expression", {}).get("SourceRef", {}).get("Entity", "")
                             prop = c.get("Property", "")
                             fields_checked += 1
-                            if prop not in tmdl_res.columns_by_table.get(entity, []):
+                            if prop not in columns_sets.get(entity, set()):
                                 errors.append(
                                     f"Visual '{v_name}' references missing column '{entity}[{prop}]'"
                                 )

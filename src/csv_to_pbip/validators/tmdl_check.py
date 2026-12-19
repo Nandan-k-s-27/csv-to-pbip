@@ -32,6 +32,23 @@ def _unquote(raw: str) -> str:
     return s
 
 
+def _split_top_level(text: str, sep: str) -> tuple[str, str] | None:
+    """Split text on the first separator character outside single-quoted TMDL identifiers."""
+    in_quotes = False
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "'":
+            if in_quotes and i + 1 < len(text) and text[i + 1] == "'":
+                i += 2
+                continue
+            in_quotes = not in_quotes
+        elif ch == sep and not in_quotes:
+            return text[:i], text[i + 1 :]
+        i += 1
+    return None
+
+
 def parse_and_validate_tmdl(
     semantic_model_dir: Path,
     expected_model: ModelSpec | None = None,
@@ -91,12 +108,12 @@ def parse_and_validate_tmdl(
             lines = content.splitlines()
             current_table: str | None = None
             current_col: str | None = None
-            key_cols_in_table: list[str] = []
+            key_cols_by_table: dict[str, list[str]] = {}
             for idx, line in enumerate(lines, start=1):
                 if not line.strip() or line.lstrip().startswith("///"):
                     continue
                 # Verify tab indentation (TMDL requires consistent tabs, no leading spaces before tabs)
-                if line.startswith(" ") and not line.lstrip().startswith("///"):
+                if line.startswith(" "):
                     errors.append(f"{tmdl_file.name}:{idx}: leading spaces instead of tabs")
                 if line.startswith("table "):
                     current_table = _unquote(line[len("table ") :])
@@ -106,6 +123,7 @@ def parse_and_validate_tmdl(
                     tables_found.append(current_table)
                     columns_by_table.setdefault(current_table, [])
                     measures_by_table.setdefault(current_table, [])
+                    key_cols_by_table.setdefault(current_table, [])
                 elif line.startswith("\tcolumn ") and current_table is not None:
                     col_name = _unquote(line[len("\tcolumn ") :])
                     current_col = col_name
@@ -116,27 +134,47 @@ def parse_and_validate_tmdl(
                     columns_by_table[current_table].append(col_name)
                 elif line.startswith("\tmeasure ") and current_table is not None:
                     current_col = None
-                    m_part = line[len("\tmeasure ") :].split("=", 1)[0]
-                    measures_by_table[current_table].append(_unquote(m_part))
-                elif line.startswith("\t\tdataType:") and current_table is not None and current_col is not None:
+                    rest = line[len("\tmeasure ") :]
+                    split_res = _split_top_level(rest, "=")
+                    m_part = split_res[0] if split_res is not None else rest
+                    m_name = _unquote(m_part)
+                    if m_name in measures_by_table[current_table]:
+                        errors.append(
+                            f"{tmdl_file.name}:{idx}: duplicate measure '{m_name}' in '{current_table}'"
+                        )
+                    measures_by_table[current_table].append(m_name)
+                elif line.startswith(("\thierarchy ", "\tpartition ")):
+                    current_col = None
+                elif (
+                    line.startswith("\t\tdataType:")
+                    and current_table is not None
+                    and current_col is not None
+                ):
                     dt_val = line.split(":", 1)[1].strip()
                     if dt_val not in _VALID_TMDL_DATA_TYPES:
                         errors.append(
                             f"{tmdl_file.name}:{idx}: invalid TMDL dataType '{dt_val}' on "
                             f"'{current_table}[{current_col}]'"
                         )
-                elif line.strip() == "isKey" and current_table is not None and current_col is not None:
-                    key_cols_in_table.append(current_col)
+                elif (
+                    line.strip() == "isKey"
+                    and current_table is not None
+                    and current_col is not None
+                ):
+                    key_cols_by_table[current_table].append(current_col)
 
-            if current_table is not None and len(key_cols_in_table) > 1:
-                errors.append(
-                    f"{tmdl_file.name}: table '{current_table}' has multiple isKey columns "
-                    f"{key_cols_in_table}; Power BI allows at most 1"
-                )
+            for tbl_name, key_cols in key_cols_by_table.items():
+                if len(key_cols) > 1:
+                    errors.append(
+                        f"{tmdl_file.name}: table '{tbl_name}' has multiple isKey columns "
+                        f"{key_cols}; Power BI allows at most 1"
+                    )
             if current_table is None:
                 errors.append(f"{tmdl_file.name}: no 'table' declaration found")
 
-    errors.extend(f"model.tmdl references missing table: {rt}" for rt in ref_tables if rt not in tables_found)
+    errors.extend(
+        f"model.tmdl references missing table: {rt}" for rt in ref_tables if rt not in tables_found
+    )
 
     # Parse relationships.tmdl and verify fromColumn / toColumn exist + active uniqueness
     relationships_found: list[str] = []
@@ -172,8 +210,9 @@ def parse_and_validate_tmdl(
             elif line.startswith(("fromColumn:", "toColumn:")):
                 is_from = line.startswith("fromColumn:")
                 ref = line.split(":", 1)[1].strip()
-                if "." in ref:
-                    tbl_part, col_part = ref.rsplit(".", 1)
+                split_ref = _split_top_level(ref, ".")
+                if split_ref is not None:
+                    tbl_part, col_part = split_ref
                     tbl = _unquote(tbl_part)
                     col = _unquote(col_part)
                     if is_from:
@@ -181,7 +220,9 @@ def parse_and_validate_tmdl(
                     else:
                         rel_to_tbl = tbl
                     if tbl not in columns_by_table:
-                        errors.append(f"Relationship '{current_rel}' references missing table '{tbl}'")
+                        errors.append(
+                            f"Relationship '{current_rel}' references missing table '{tbl}'"
+                        )
                     elif col not in columns_by_table[tbl]:
                         errors.append(
                             f"Relationship '{current_rel}' references missing column '{tbl}.{col}'"

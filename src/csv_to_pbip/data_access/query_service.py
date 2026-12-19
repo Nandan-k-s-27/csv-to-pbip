@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
-import json
-import time
+import threading
 from typing import Any
 
 import duckdb
 
 from csv_to_pbip.audit.access_logger import AccessLogger, AuditEvent
 from csv_to_pbip.audit.violation_logger import log_security_violation
-from csv_to_pbip.data_access.approved_data_service import ApprovedDataService
+from csv_to_pbip.data_access.approved_data_service import (
+    ApprovedDataService,
+    truncate_rows_to_byte_budget,
+)
 from csv_to_pbip.governance_fw.models import Principal
 from csv_to_pbip.governance_fw.policy_config import QuerySecurityConfig
 from csv_to_pbip.security.query_validator import validate_sql_query
@@ -41,7 +43,9 @@ class ApprovedQueryService:
         session_id: str = "",
     ) -> list[dict[str, Any]]:
         """AST-validate and run read-only SQL against ONLY the sanitized tenant view `approved_data`."""
-        enforce_tool_permission(self._data_service._policy.config, principal, "execute_approved_query")
+        enforce_tool_permission(
+            self._data_service.policy_config, principal, "execute_approved_query"
+        )
         sanitized_df, approved_map, decision, file_hash = (
             self._data_service.get_sanitized_view_for_query(
                 principal,
@@ -72,27 +76,39 @@ class ApprovedQueryService:
             raise PermissionError(f"SQL query rejected: {'; '.join(validation.errors)}")
 
         con = duckdb.connect(":memory:")
+        timed_out = threading.Event()
+
+        def _interrupt() -> None:
+            timed_out.set()
+            con.interrupt()
+
+        timer = threading.Timer(self._config.execution_timeout_seconds, _interrupt)
         try:
             # Lock down external file/network access inside DuckDB completely
             con.execute("SET enable_external_access = false")
             con.register("_sanitized_src", sanitized_df.to_arrow())
             con.execute("CREATE TEMP VIEW approved_data AS SELECT * FROM _sanitized_src")
-            t0 = time.monotonic()
-            cursor = con.execute(
-                f"SELECT * FROM ({sql.strip().rstrip(';')}) AS _q LIMIT {self._config.max_result_rows}"
-            )
-            col_names = [desc[0] for desc in (cursor.description or [])]
-            fetched = cursor.fetchall()
-            if time.monotonic() - t0 > self._config.execution_timeout_seconds:
+            max_rows = int(self._config.max_result_rows)
+            inner_sql = sql.strip().rstrip(";")
+            # Trailing newline prevents a '-- comment' at end of inner_sql from swallowing the wrapper.
+            wrapped_sql = f"SELECT * FROM (\n{inner_sql}\n) AS _q LIMIT {max_rows}"
+            timer.start()
+            try:
+                cursor = con.execute(wrapped_sql)
+                col_names = [desc[0] for desc in (cursor.description or [])]
+                fetched = cursor.fetchall()
+            except duckdb.InterruptException as exc:
+                raise TimeoutError("SQL query exceeded execution timeout.") from exc
+            if timed_out.is_set():
                 raise TimeoutError("SQL query exceeded execution timeout.")
         finally:
+            timer.cancel()
             con.close()
 
-        rows: list[dict[str, Any]] = [
-            dict(zip(col_names, row, strict=True)) for row in fetched
-        ]
-        while rows and len(json.dumps(rows, default=str).encode("utf-8")) > self._config.max_result_bytes:
-            rows = rows[: max(1, len(rows) // 2)] if len(rows) > 1 else []
+        rows = truncate_rows_to_byte_budget(
+            [dict(zip(col_names, row, strict=True)) for row in fetched],
+            self._config.max_result_bytes,
+        )
 
         self._audit.log(
             AuditEvent(

@@ -28,18 +28,21 @@ def test_masking_and_keyed_tokenization_vault_isolation() -> None:
     h1 = non_reversible_hash("C100", salt="salt_a")
     h2 = non_reversible_hash("C100", salt="salt_b")
     assert h1 != h2
-    assert h1 is not None and h1.startswith("HASH_")
+    assert h1 is not None
+    assert h1.startswith("HASH_")
 
     vault = TokenVault(master_key=b"0" * 32)
     t_a1 = vault.tokenize("CUST001", tenant_id="tenant_a", column_name="customer_id")
     t_a2 = vault.tokenize("CUST001", tenant_id="tenant_a", column_name="customer_id")
     t_b = vault.tokenize("CUST001", tenant_id="tenant_b", column_name="customer_id")
     assert t_a1 == t_a2  # deterministic within tenant + column
-    assert t_a1 != t_b   # isolated across tenants!
+    assert t_a1 != t_b  # isolated across tenants!
     assert t_a1 is not None
 
     # AI agent and non-admin roles cannot detokenize
-    ai = Principal(user_id="bot", role="ai_agent", tenant_id="tenant_a", agent_id="bot", is_agent=True)
+    ai = Principal(
+        user_id="bot", role="ai_agent", tenant_id="tenant_a", agent_id="bot", is_agent=True
+    )
     with pytest.raises(VaultAccessDeniedError):
         vault.detokenize(t_a1, principal=ai, tenant_id="tenant_a", column_name="customer_id")
 
@@ -50,11 +53,16 @@ def test_masking_and_keyed_tokenization_vault_isolation() -> None:
     # Cross-tenant admin denied
     other_admin = Principal(user_id="adm", role="admin", tenant_id="tenant_b")
     with pytest.raises(VaultAccessDeniedError):
-        vault.detokenize(t_a1, principal=other_admin, tenant_id="tenant_a", column_name="customer_id")
+        vault.detokenize(
+            t_a1, principal=other_admin, tenant_id="tenant_a", column_name="customer_id"
+        )
 
     # Same-tenant human admin allowed
     admin = Principal(user_id="adm", role="admin", tenant_id="tenant_a")
-    assert vault.detokenize(t_a1, principal=admin, tenant_id="tenant_a", column_name="customer_id") == "CUST001"
+    assert (
+        vault.detokenize(t_a1, principal=admin, tenant_id="tenant_a", column_name="customer_id")
+        == "CUST001"
+    )
 
     # Pipeline excludes BLOCK columns completely
     cfg = load_governance_config()
@@ -70,7 +78,14 @@ def test_masking_and_keyed_tokenization_vault_isolation() -> None:
     cls_rep = classify_dataset(df, dataset_id="ds1", config=cfg)
     decision = PolicyEnforcementEngine(cfg).evaluate(
         AccessRequest(
-            principal=Principal(user_id="bot", role="ai_agent", tenant_id="tenant_a", agent_id="bot", is_agent=True, dataset_grants=frozenset({"ds1"})),
+            principal=Principal(
+                user_id="bot",
+                role="ai_agent",
+                tenant_id="tenant_a",
+                agent_id="bot",
+                is_agent=True,
+                dataset_grants=frozenset({"ds1"}),
+            ),
             dataset_id="ds1",
             dataset_tenant_id="tenant_a",
             requested_columns=list(df.columns),

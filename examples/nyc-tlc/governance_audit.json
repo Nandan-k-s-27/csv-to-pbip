@@ -1,0 +1,55 @@
+{
+  "governance_mode": "strict",
+  "allow_network_llm": true,
+  "direct_local_read": true,
+  "sample_rows_sent": 0,
+  "top_values_sent": 0,
+  "value_stats_sent": false,
+  "source_paths_redacted": true,
+  "pseudonymized_schema": false,
+  "pseudonymized_tables_count": 0,
+  "pseudonymized_columns_count": 0,
+  "source_file_count": 1,
+  "pii_columns_detected": {},
+  "network_calls_made": 0,
+  "network_calls_blocked": 0,
+  "dlp_checks_passed": true,
+  "calls": [
+    {
+      "agent": "analysis",
+      "payload_sha256": "ece943d73fb88c98",
+      "bytes_sent": 0,
+      "network_egress": false,
+      "blocked": false,
+      "dlp_findings": [],
+      "timestamp_utc": "2026-12-19T18:42:40.344186+00:00"
+    },
+    {
+      "agent": "model",
+      "payload_sha256": "b14c910a8118c37c",
+      "bytes_sent": 0,
+      "network_egress": false,
+      "blocked": false,
+      "dlp_findings": [],
+      "timestamp_utc": "2026-12-19T18:42:40.388074+00:00"
+    },
+    {
+      "agent": "dax",
+      "payload_sha256": "ef8b62c4e1c81b00",
+      "bytes_sent": 0,
+      "network_egress": false,
+      "blocked": false,
+      "dlp_findings": [],
+      "timestamp_utc": "2026-12-19T18:42:40.427985+00:00"
+    },
+    {
+      "agent": "report",
+      "payload_sha256": "3fea13b66e1f6f5f",
+      "bytes_sent": 0,
+      "network_egress": false,
+      "blocked": false,
+      "dlp_findings": [],
+      "timestamp_utc": "2026-12-19T18:42:40.489195+00:00"
+    }
+  ]
+}

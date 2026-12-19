@@ -47,31 +47,31 @@ def _to_float(value: Any) -> float | None:
     return None
 
 
+def _match_format_list(sample: list[str], formats: tuple[str, ...]) -> str | None:
+    for fmt in formats:
+        hits = 0
+        for val in sample:
+            try:
+                datetime.strptime(val.strip(), fmt)
+                hits += 1
+            except ValueError:
+                pass
+        if hits / len(sample) >= 0.85:
+            return fmt
+    return None
+
+
 def _detect_date_format(values: list[str]) -> tuple[InferredType | None, str | None]:
     """Detect if string values consistently match a date or datetime format."""
     if not values:
         return None, None
     sample = values[:100]
-    for fmt in DATETIME_FORMATS:
-        hits = 0
-        for v in sample:
-            try:
-                datetime.strptime(v.strip(), fmt)
-                hits += 1
-            except ValueError:
-                pass
-        if hits / len(sample) >= 0.85:
-            return "datetime", fmt
-    for fmt in DATE_FORMATS:
-        hits = 0
-        for v in sample:
-            try:
-                datetime.strptime(v.strip(), fmt)
-                hits += 1
-            except ValueError:
-                pass
-        if hits / len(sample) >= 0.85:
-            return "date", fmt
+    dt_fmt = _match_format_list(sample, DATETIME_FORMATS)
+    if dt_fmt is not None:
+        return "datetime", dt_fmt
+    d_fmt = _match_format_list(sample, DATE_FORMATS)
+    if d_fmt is not None:
+        return "date", d_fmt
     return None, None
 
 
@@ -219,7 +219,7 @@ def profile_dataframe(
                 p25_val = round(q25, 4) if q25 is not None else None
                 p50_val = round(q50, 4) if q50 is not None else None
                 p75_val = round(q75, 4) if q75 is not None else None
-            elif series.dtype in (pl.Date,) or isinstance(series.dtype, pl.Datetime):
+            elif series.dtype == pl.Date or isinstance(series.dtype, pl.Datetime):
                 min_str = str(non_null.min())
                 max_str = str(non_null.max())
 
@@ -236,11 +236,7 @@ def profile_dataframe(
 
         top_values: list[ValueCount] = []
         if non_null.len() > 0 and not is_pii:
-            vc_df = (
-                non_null.cast(pl.Utf8)
-                .value_counts(sort=True)
-                .head(top_n)
-            )
+            vc_df = non_null.cast(pl.Utf8).value_counts(sort=True).head(top_n)
             for row in vc_df.iter_rows():
                 val_str = str(row[0])
                 cnt = int(row[1])

@@ -193,7 +193,7 @@ def test_gemini_client_structured_output_mocked(monkeypatch: pytest.MonkeyPatch)
         "candidates": [{"content": {"parts": [{"text": '{"value": 7}'}]}}],
         "usageMetadata": {"promptTokenCount": 100, "candidatesTokenCount": 20},
     }
-    with patch("csv_to_pbip.agents.llm_client.httpx.post") as mock_post:
+    with patch("csv_to_pbip.agents.llm_client.httpx.Client.post") as mock_post:
         mock_response = MagicMock()
         mock_response.status_code = 200
         mock_response.json.return_value = fake_payload
@@ -217,7 +217,7 @@ def test_gemini_client_retries_transient_503(monkeypatch: pytest.MonkeyPatch) ->
         "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 5},
     }
     with (
-        patch("csv_to_pbip.agents.llm_client.httpx.post", side_effect=[retry_resp, ok_resp]),
+        patch("csv_to_pbip.agents.llm_client.httpx.Client.post", side_effect=[retry_resp, ok_resp]),
         patch("csv_to_pbip.agents.llm_client.time.sleep") as mock_sleep,
     ):
         client = GeminiClient()
@@ -237,7 +237,7 @@ def test_gemini_client_retries_read_timeout(monkeypatch: pytest.MonkeyPatch) -> 
     }
     with (
         patch(
-            "csv_to_pbip.agents.llm_client.httpx.post",
+            "csv_to_pbip.agents.llm_client.httpx.Client.post",
             side_effect=[httpx.ReadTimeout("timed out"), ok_resp],
         ),
         patch("csv_to_pbip.agents.llm_client.time.sleep") as mock_sleep,
@@ -389,7 +389,9 @@ def test_table_spec_rejects_duplicate_source_column() -> None:
             name="Dim Geography",
             table_kind="dimension",
             columns=[
-                ColumnSpec(name="RegionKey", source_column="region", data_type="string", is_key=True),
+                ColumnSpec(
+                    name="RegionKey", source_column="region", data_type="string", is_key=True
+                ),
                 ColumnSpec(name="Region", source_column="region", data_type="string"),
             ],
         )
@@ -406,12 +408,21 @@ def test_normalize_model_spec_fixes_dim_date_and_measures() -> None:
             TableSpec(
                 name="Fact Visits",
                 table_kind="fact",
-                columns=[ColumnSpec(name="visit_date", source_column="visit_date", data_type="dateTime")],
+                columns=[
+                    ColumnSpec(name="visit_date", source_column="visit_date", data_type="dateTime")
+                ],
             ),
             TableSpec(
                 name="Calendar",
                 table_kind="date",
-                columns=[ColumnSpec(name="VisitDate", source_column="VisitDate", data_type="dateTime", is_key=True)],
+                columns=[
+                    ColumnSpec(
+                        name="VisitDate",
+                        source_column="VisitDate",
+                        data_type="dateTime",
+                        is_key=True,
+                    )
+                ],
             ),
         ],
         relationships=[
@@ -446,13 +457,21 @@ def test_normalize_model_spec_backfills_missing_fk_column() -> None:
                 name="Fact Visits",
                 table_kind="fact",
                 source_columns=["visit_id"],
-                columns=[ColumnSpec(name="Visit ID", source_column="visit_id", data_type="int64", is_key=True)],
+                columns=[
+                    ColumnSpec(
+                        name="Visit ID", source_column="visit_id", data_type="int64", is_key=True
+                    )
+                ],
             ),
             TableSpec(
                 name="Dim Branch",
                 table_kind="dimension",
                 source_columns=["branch"],
-                columns=[ColumnSpec(name="Branch", source_column="branch", data_type="string", is_key=True)],
+                columns=[
+                    ColumnSpec(
+                        name="Branch", source_column="branch", data_type="string", is_key=True
+                    )
+                ],
             ),
         ],
         relationships=[
@@ -483,12 +502,23 @@ def test_normalize_measure_columns_resolves_source_column() -> None:
             TableSpec(
                 name="Fact Employees",
                 table_kind="fact",
-                columns=[ColumnSpec(name="Annual Salary", source_column="annual_salary", data_type="decimal")],
+                columns=[
+                    ColumnSpec(
+                        name="Annual Salary", source_column="annual_salary", data_type="decimal"
+                    )
+                ],
             ),
             TableSpec(
                 name="Dim Department",
                 table_kind="dimension",
-                columns=[ColumnSpec(name="Department", source_column="department", data_type="string", is_key=True)],
+                columns=[
+                    ColumnSpec(
+                        name="Department",
+                        source_column="department",
+                        data_type="string",
+                        is_key=True,
+                    )
+                ],
             ),
         ],
     )
@@ -532,7 +562,7 @@ def test_gemini_client_strips_models_prefix_and_skips_thought_parts(
         ],
         "usageMetadata": {"promptTokenCount": 5, "candidatesTokenCount": 3},
     }
-    with patch("csv_to_pbip.agents.llm_client.httpx.post") as mock_post:
+    with patch("csv_to_pbip.agents.llm_client.httpx.Client.post") as mock_post:
         mock_response = MagicMock(status_code=200)
         mock_response.json.return_value = fake_payload
         mock_post.return_value = mock_response
@@ -564,7 +594,11 @@ def test_normalize_model_spec_handles_measures_rename_date_fk_and_active_rels() 
                 name="Dim Region",
                 table_kind="dimension",
                 source_columns=["region"],
-                columns=[ColumnSpec(name="Region", source_column="region", data_type="string", is_key=True)],
+                columns=[
+                    ColumnSpec(
+                        name="Region", source_column="region", data_type="string", is_key=True
+                    )
+                ],
             ),
             TableSpec(name="Measures", table_kind="measures"),
         ],
@@ -627,7 +661,9 @@ def test_normalize_measure_columns_table_case_and_date_col() -> None:
                 table_kind="date",
                 is_date_table=True,
                 date_column="Date",
-                columns=[ColumnSpec(name="Date", source_column="Date", data_type="dateTime", is_key=True)],
+                columns=[
+                    ColumnSpec(name="Date", source_column="Date", data_type="dateTime", is_key=True)
+                ],
             ),
         ],
     )

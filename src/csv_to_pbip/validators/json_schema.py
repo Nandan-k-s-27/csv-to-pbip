@@ -11,7 +11,15 @@ import jsonschema
 from pydantic import BaseModel, Field
 from referencing import Registry, Resource
 
-DEFAULT_SCHEMAS_DIR = Path(__file__).resolve().parents[3] / "schemas"
+
+def _default_schemas_dir() -> Path:
+    repo_dir = Path(__file__).resolve().parents[3] / "schemas"
+    if repo_dir.is_dir():
+        return repo_dir
+    return Path(__file__).resolve().parents[1] / "_schemas"
+
+
+DEFAULT_SCHEMAS_DIR = _default_schemas_dir()
 
 
 class SchemaValidationResult(BaseModel):

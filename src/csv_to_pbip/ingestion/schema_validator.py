@@ -8,12 +8,12 @@ from pydantic import BaseModel, Field
 
 _FORMULA_PREFIX_RE = re.compile(r"^[=+\-@\t\r].+")
 _FORMULA_DANGER_RE = re.compile(
-    r"^(?:=\s*(?:cmd|powershell|mshta|system|importxml|importdata|importfeed|hyperlink|dde|call|exec)\b|[=+\-@][A-Za-z_]+\()",
-    re.I,
+    r"^(?:[=+\-@]\s*(?:cmd|powershell|mshta|system|importxml|importdata|importfeed|hyperlink|dde|call|exec)\b|[=+\-@][A-Za-z_]+\()",
+    re.IGNORECASE,
 )
 _SCRIPT_CONTENT_RE = re.compile(
     r"(?:<script\b|javascript:|vbscript:|eval\s*\(|exec\s*\(|__import__\s*\(|subprocess\.|os\.system\s*\(|powershell\s+-)",
-    re.I,
+    re.IGNORECASE,
 )
 
 
@@ -51,9 +51,14 @@ def validate_headers(raw_headers: list[str]) -> SchemaValidationResult:
     if not raw_headers:
         return SchemaValidationResult(
             valid=False,
-            issues=[SchemaIssue(code="empty_header", severity="error", message="Dataset has no columns.")],
+            issues=[
+                SchemaIssue(
+                    code="empty_header", severity="error", message="Dataset has no columns."
+                )
+            ],
         )
 
+    used_lower: set[str] = set()
     for idx, raw in enumerate(raw_headers):
         cleaned = raw.strip().lstrip("\ufeff")
         if not cleaned:
@@ -70,8 +75,13 @@ def validate_headers(raw_headers: list[str]) -> SchemaValidationResult:
         key = cleaned.lower()
         if key in seen:
             duplicates.append(cleaned)
-            seen[key] += 1
-            deduped = f"{cleaned}_{seen[key]}"
+            counter = seen[key] + 1
+            deduped = f"{cleaned}_{counter}"
+            while deduped.lower() in used_lower:
+                counter += 1
+                deduped = f"{cleaned}_{counter}"
+            seen[key] = counter
+            used_lower.add(deduped.lower())
             issues.append(
                 SchemaIssue(
                     code="duplicate_column",
@@ -83,6 +93,7 @@ def validate_headers(raw_headers: list[str]) -> SchemaValidationResult:
             normalized.append(deduped)
         else:
             seen[key] = 1
+            used_lower.add(key)
             normalized.append(cleaned)
 
     has_error = any(i.severity == "error" for i in issues)
@@ -97,11 +108,19 @@ def validate_headers(raw_headers: list[str]) -> SchemaValidationResult:
 
 def inspect_cell_active_content(value: str) -> tuple[bool, bool]:
     """Return (is_formula_like, is_script_like) without executing anything."""
-    stripped = value.strip()
-    if not stripped:
+    if not value:
         return False, False
-    is_formula = bool(_FORMULA_DANGER_RE.match(stripped))
-    if not is_formula and stripped[0] in ("=", "@") and _FORMULA_PREFIX_RE.match(stripped):
+    leading_ws_trigger = value[0] in ("\t", "\r") and bool(_FORMULA_PREFIX_RE.match(value))
+    stripped = value.strip()
+    if not stripped and not leading_ws_trigger:
+        return False, False
+    is_formula = leading_ws_trigger or bool(_FORMULA_DANGER_RE.match(stripped))
+    if (
+        not is_formula
+        and stripped
+        and stripped[0] in ("=", "@")
+        and _FORMULA_PREFIX_RE.match(stripped)
+    ):
         is_formula = True
     is_script = bool(_SCRIPT_CONTENT_RE.search(stripped))
     return is_formula, is_script

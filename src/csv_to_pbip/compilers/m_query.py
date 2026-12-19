@@ -13,7 +13,6 @@ _TMDL_TO_M_TYPE: dict[str, str] = {
     "string": "type text",
     "boolean": "type logical",
     "dateTime": "type datetime",
-    "date": "type date",
 }
 
 
@@ -24,9 +23,7 @@ def _escape_m_str(value: str) -> str:
 def build_source_path_expression(default_path: str) -> str:
     """Build the portable SourcePath M parameter expression."""
     escaped = _escape_m_str(default_path)
-    return (
-        f'"{escaped}" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]'
-    )
+    return f'"{escaped}" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]'
 
 
 def build_table_m_partition(table: TableSpec, source_format: str = "parquet") -> str:
@@ -34,10 +31,10 @@ def build_table_m_partition(table: TableSpec, source_format: str = "parquet") ->
     if table.table_kind == "date" and not table.source_file:
         return (
             "let\n"
-            '    StartDate = #date(2020, 1, 1),\n'
-            '    EndDate = #date(2030, 12, 31),\n'
-            '    DayCount = Duration.Days(EndDate - StartDate) + 1,\n'
-            '    DateList = List.Dates(StartDate, DayCount, #duration(1, 0, 0, 0)),\n'
+            "    StartDate = #date(2020, 1, 1),\n"
+            "    EndDate = #date(2030, 12, 31),\n"
+            "    DayCount = Duration.Days(EndDate - StartDate) + 1,\n"
+            "    DateList = List.Dates(StartDate, DayCount, #duration(1, 0, 0, 0)),\n"
             '    ToTable = Table.FromList(DateList, Splitter.SplitByNothing(), {"Date"}),\n'
             '    TypedDate = Table.TransformColumnTypes(ToTable, {{"Date", type date}}),\n'
             '    AddYear = Table.AddColumn(TypedDate, "Year", each Date.Year([Date]), Int64.Type),\n'
@@ -56,7 +53,7 @@ def build_table_m_partition(table: TableSpec, source_format: str = "parquet") ->
         escaped_file = _escape_m_str(table.source_file)
         file_expr = (
             '(if Text.EndsWith(SourcePath, "\\") or Text.EndsWith(SourcePath, "/") '
-            f'then SourcePath else SourcePath & "\\") & "{escaped_file}"'
+            f'then SourcePath else SourcePath & (if Text.Contains(SourcePath, "/") then "/" else "\\")) & "{escaped_file}"'
         )
         suffix = Path(table.source_file).suffix.lower()
         effective_format = (
@@ -72,18 +69,20 @@ def build_table_m_partition(table: TableSpec, source_format: str = "parquet") ->
         loader = f'Csv.Document(File.Contents({file_expr}), [Delimiter="#(tab)", Encoding=65001, QuoteStyle=QuoteStyle.Csv])'
     else:
         loader = f'Csv.Document(File.Contents({file_expr}), [Delimiter=",", Encoding=65001, QuoteStyle=QuoteStyle.Csv])'
-    cols_literal = ", ".join(f'"{_escape_m_str(c)}"' for c in table.source_columns)
     lines = [
         "let",
         f"    Source = {loader},",
     ]
     if effective_format != "parquet":
-        lines.append("    PromotedHeaders = Table.PromoteHeaders(Source, [PromoteAllScalars=true]),")
+        lines.append(
+            "    PromotedHeaders = Table.PromoteHeaders(Source, [PromoteAllScalars=true]),"
+        )
         prev = "PromotedHeaders"
     else:
         prev = "Source"
 
     if table.source_columns:
+        cols_literal = ", ".join(f'"{_escape_m_str(c)}"' for c in table.source_columns)
         lines.append(f"    SelectedColumns = Table.SelectColumns({prev}, {{{cols_literal}}}),")
         prev = "SelectedColumns"
 

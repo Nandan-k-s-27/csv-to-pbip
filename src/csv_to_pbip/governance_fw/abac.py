@@ -45,15 +45,14 @@ def check_abac_column(
     p = request.principal
     if action == "BLOCK":
         return False, "Column blocked by policy."
-    if action == "ALLOW" and CLASSIFICATION_RANK[col_class.classification] > CLASSIFICATION_RANK[p.clearance]:
+    if (
+        action == "ALLOW"
+        and CLASSIFICATION_RANK[col_class.classification] > CLASSIFICATION_RANK[p.clearance]
+    ):
         return (
             False,
             f"Column classification '{col_class.classification}' exceeds principal clearance '{p.clearance}'.",
         )
-    if (
-        action == "ALLOW"
-        and abac.deny_on_uncertain_classification
-        and col_class.needs_human_review
-    ):
+    if action == "ALLOW" and abac.deny_on_uncertain_classification and col_class.needs_human_review:
         return False, "Uncertain column classification requires human review before ALLOW."
     return True, "ABAC column check passed."

@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+import json
 import os
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
+import polars as pl
 import typer
 
 from csv_to_pbip import __version__
-from csv_to_pbip.audit import AccessLogger, build_governance_report, format_report_markdown
+from csv_to_pbip.audit import (
+    AccessLogger,
+    AuditEvent,
+    build_governance_report,
+    format_report_markdown,
+)
 from csv_to_pbip.governance import (
     GovernanceMode,
     build_governance_policy,
@@ -42,7 +50,7 @@ app = typer.Typer(
 )
 
 
-def _load_dotenv(env_path: Path | None = None) -> None:
+def load_dotenv(env_path: Path | None = None) -> None:
     """Load key=value pairs from .env into os.environ without overwriting existing vars."""
     path = env_path or (Path.cwd() / ".env")
     if not path.is_file():
@@ -61,7 +69,7 @@ def _load_dotenv(env_path: Path | None = None) -> None:
 @app.callback()
 def _cli_init() -> None:
     """Initialize CLI environment from .env if present."""
-    _load_dotenv()
+    load_dotenv()
 
 
 @app.command()
@@ -73,10 +81,16 @@ def version() -> None:
 @app.command()
 def profile(
     file: Annotated[Path, typer.Argument(help="Path to CSV, TSV, or Parquet dataset.")],
-    out: Annotated[Path | None, typer.Option("--out", help="Optional output path for profile.json.")] = None,
-    no_sample_rows: Annotated[
-        bool, typer.Option("--no-sample-rows", help="Exclude sample rows from profile output.")
-    ] = True,
+    out: Annotated[
+        Path | None, typer.Option("--out", help="Optional output path for profile.json.")
+    ] = None,
+    sample_rows: Annotated[
+        bool,
+        typer.Option(
+            "--sample-rows/--no-sample-rows",
+            help="Include sample rows in profile output (requires --governance standard).",
+        ),
+    ] = False,
     governance: Annotated[
         GovernanceMode,
         typer.Option(
@@ -87,7 +101,7 @@ def profile(
     max_rows: Annotated[int | None, typer.Option("--max-rows", help="Max rows to read.")] = 200_000,
 ) -> None:
     """Deterministically profile a CSV/TSV/Parquet file into profile.json."""
-    policy = build_governance_policy(governance, include_sample_rows=not no_sample_rows)
+    policy = build_governance_policy(governance, include_sample_rows=sample_rows)
     df, _ = load_dataset(file, max_rows=max_rows)
     prof = profile_dataframe(
         df,
@@ -129,7 +143,9 @@ def generate(
         Path,
         typer.Option("--out", help="Single Power BI PBIP output directory (replaced each run)."),
     ] = DEFAULT_OUTPUT_DIR,
-    mock: Annotated[bool, typer.Option("--mock", help="Run offline with deterministic mock LLM.")] = False,
+    mock: Annotated[
+        bool, typer.Option("--mock", help="Run offline with deterministic mock LLM.")
+    ] = False,
     governance: Annotated[
         GovernanceMode,
         typer.Option(
@@ -137,14 +153,20 @@ def generate(
             help="Data governance mode: strict (default), zero_knowledge, airgap, or standard.",
         ),
     ] = "strict",
-    no_sample_rows: Annotated[
-        bool, typer.Option("--no-sample-rows", help="Do not send sample rows to the LLM.")
-    ] = True,
+    sample_rows: Annotated[
+        bool,
+        typer.Option(
+            "--sample-rows/--no-sample-rows",
+            help="Allow sending sample rows to the LLM (requires --governance standard).",
+        ),
+    ] = False,
     replace: Annotated[
         bool,
         typer.Option("--replace/--no-replace", help="Replace previous contents of --out."),
     ] = True,
-    max_rows: Annotated[int | None, typer.Option("--max-rows", help="Max rows to profile.")] = 200_000,
+    max_rows: Annotated[
+        int | None, typer.Option("--max-rows", help="Max rows to profile.")
+    ] = 200_000,
     allow_custom_dax: Annotated[
         bool, typer.Option("--allow-custom-dax", help="Allow free-form DAX expressions.")
     ] = False,
@@ -159,7 +181,7 @@ def generate(
         out_dir=out,
         mock=mock,
         governance=governance,
-        include_sample_rows=not no_sample_rows,
+        include_sample_rows=sample_rows,
         max_rows=max_rows,
         allow_custom_dax=allow_custom_dax,
         project_name=project_name,
@@ -182,27 +204,49 @@ def govern(
     role: Annotated[str, typer.Option("--role", help="RBAC role name.")] = "analyst",
     purpose: Annotated[str, typer.Option("--purpose", help="ABAC access purpose.")] = "analytics",
     log: Annotated[
-        Path, typer.Option("--log", help="Path to hash-chained JSONL audit log.")
-    ] = Path("audit/governance_events.jsonl"),
+        Path | None,
+        typer.Option(
+            "--log", help="Path to hash-chained JSONL audit log (defaults to config/security.yaml)."
+        ),
+    ] = None,
 ) -> None:
-    """Run ingestion, safe profiling, classification, PII scan, and policy evaluation."""
-    import json
+    """Run ingestion, safe profiling, classification, PII scan, and policy evaluation.
 
-    import polars as pl
-
+    Note: local CLI dry-runs self-grant ownership on the inspected file to report policy actions.
+    """
     gov_cfg = load_governance_config()
     sec_cfg = load_security_config()
     ing_cfg = sec_cfg.ingestion
+    effective_log = log or Path(str(sec_cfg.audit.get("log_path", "audit/governance_events.jsonl")))
+    is_parquet = file.suffix.lower() == ".parquet"
+    batch_rows = int(
+        ing_cfg.get("parquet_batch_rows", 10_000)
+        if is_parquet
+        else ing_cfg.get("csv_chunk_rows", 10_000)
+    )
     handle = open_governed_source(
         file,
         tenant_id=tenant,
-        chunk_rows=int(ing_cfg.get("csv_chunk_rows", 10_000)),
+        chunk_rows=batch_rows,
         max_scan_rows=int(ing_cfg.get("max_scan_rows", 200_000)),
         max_file_size_mb=float(ing_cfg.get("max_file_size_mb", 500.0)),
     )
-    chunks = list(handle.iter_batches())
+    sample_cap = 5_000
+    sampled_chunks: list[pl.DataFrame] = []
+    sampled_rows = 0
+
+    def _capture_and_yield() -> Iterator[pl.DataFrame]:
+        nonlocal sampled_rows
+        for batch in handle.iter_batches():
+            if sampled_rows < sample_cap:
+                take = min(batch.height, sample_cap - sampled_rows)
+                if take > 0:
+                    sampled_chunks.append(batch.head(take))
+                    sampled_rows += take
+            yield batch
+
     prof = profile_batches(
-        chunks,
+        _capture_and_yield(),
         dataset_id=handle.integrity.dataset_id,
         file_format=handle.format_info.detected_format,
         scan_complete=handle.scan_complete,
@@ -210,7 +254,9 @@ def govern(
         formula_cells_detected=handle.formula_cells_detected,
         script_cells_detected=handle.script_cells_detected,
     )
-    combined = pl.concat(chunks, how="vertical_relaxed") if chunks else pl.DataFrame()
+    sample_df = (
+        pl.concat(sampled_chunks, how="vertical_relaxed") if sampled_chunks else pl.DataFrame()
+    )
     presidio_cfg = sec_cfg.presidio
     presidio = PresidioEngine(
         enabled_if_installed=bool(presidio_cfg.get("enabled_if_installed", True)),
@@ -218,14 +264,15 @@ def govern(
         score_threshold=float(presidio_cfg.get("score_threshold", 0.5)),
     )
     cls_report = classify_dataset(
-        combined,
+        sample_df,
         dataset_id=handle.integrity.dataset_id,
         config=gov_cfg,
         engine=presidio,
         scan_complete=handle.scan_complete,
         tenant_id=tenant,
+        uncertainty_threshold=gov_cfg.abac.uncertainty_threshold,
     )
-    inj_report = scan_dataframe_for_injection(combined, metadata=handle.parquet_metadata)
+    inj_report = scan_dataframe_for_injection(sample_df, metadata=handle.parquet_metadata)
     engine = PolicyEnforcementEngine(gov_cfg)
     principal = Principal(
         user_id=user,
@@ -244,9 +291,7 @@ def govern(
         ),
         cls_report,
     )
-    from csv_to_pbip.audit import AuditEvent
-
-    AccessLogger(log).log(
+    AccessLogger(effective_log).log(
         AuditEvent(
             event_type="govern_scan",
             user_id=user,
@@ -264,12 +309,15 @@ def govern(
             transmitted_to_model=False,
         )
     )
+    schema_val = handle.schema_validation
+    schema_valid = schema_val.valid if schema_val is not None else False
     typer.echo(
         json.dumps(
             {
                 "dataset_id": handle.integrity.dataset_id,
                 "sha256": handle.integrity.sha256,
                 "scan_status": prof.scan_status,
+                "schema_validation": schema_val.model_dump() if schema_val is not None else None,
                 "presidio_status": presidio.status().model_dump(),
                 "profile": prof.model_dump(),
                 "classification": cls_report.model_dump(),
@@ -279,6 +327,8 @@ def govern(
             indent=2,
         )
     )
+    if not decision.allowed or not inj_report.clean or not schema_valid:
+        raise typer.Exit(code=1)
 
 
 @app.command()
@@ -287,12 +337,13 @@ def audit(
         Path, typer.Option("--log", help="Path to tamper-evident JSONL audit log.")
     ] = Path("audit/governance_events.jsonl"),
     fmt: Annotated[
-        str, typer.Option("--format", help="Output format: json or markdown.")
+        Literal["json", "markdown"],
+        typer.Option("--format", help="Output format: json or markdown."),
     ] = "markdown",
 ) -> None:
     """Display real governance metrics and verify SHA-256 hash-chain integrity."""
     report = build_governance_report(log)
-    if fmt.lower() == "json":
+    if fmt == "json":
         typer.echo(report.model_dump_json(indent=2))
     else:
         typer.echo(format_report_markdown(report))

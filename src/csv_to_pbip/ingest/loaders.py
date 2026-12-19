@@ -9,21 +9,22 @@ from typing import Any
 
 import polars as pl
 
-CANDIDATE_ENCODINGS = ("utf-8-sig", "utf-8", "cp1252", "latin-1")
 CANDIDATE_DELIMITERS = (",", "\t", ";", "|")
 
 
 def sniff_encoding(path: Path, sample_bytes: int = 65536) -> str:
     """Detect text file encoding from a leading byte sample."""
-    raw = path.read_bytes()[:sample_bytes]
+    with path.open("rb") as fh:
+        raw = fh.read(sample_bytes)
     if raw.startswith(b"\xef\xbb\xbf"):
         return "utf-8-sig"
     for enc in ("utf-8", "cp1252", "latin-1"):
         try:
             raw.decode(enc)
-            return enc
         except UnicodeDecodeError:
             continue
+        else:
+            return enc
     return "latin-1"
 
 

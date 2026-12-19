@@ -70,9 +70,7 @@ def apply_sanitization(
                 if v is None:
                     red_vals.append(None)
                 else:
-                    red_vals.append(
-                        analyzer.anonymize(str(v), action="REDACT", column_context=col)
-                    )
+                    red_vals.append(analyzer.anonymize(str(v), action="REDACT", column_context=col))
                     masked_cells += 1
             out_cols[col] = pl.Series(col, red_vals, dtype=pl.Utf8)
 

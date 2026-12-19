@@ -7,7 +7,7 @@ table 'Fact Nyc Tlc'
 		dataType: int64
 		summarizeBy: sum
 		formatString: #,0
-		sourceColumn: VendorID
+		sourceColumn: vendorid
 		lineageTag: 7d773e49-f65e-5b88-9c32-dd45ee35a653
 
 	/// Inferred from type=datetime, distinct=120372
@@ -47,7 +47,7 @@ table 'Fact Nyc Tlc'
 		dataType: int64
 		summarizeBy: sum
 		formatString: #,0
-		sourceColumn: RatecodeID
+		sourceColumn: ratecodeid
 		lineageTag: fb27bbf7-13ca-53db-b74a-d38bd56f1a44
 
 	/// Inferred from type=int, distinct=247
@@ -55,7 +55,7 @@ table 'Fact Nyc Tlc'
 		dataType: int64
 		summarizeBy: sum
 		formatString: #,0
-		sourceColumn: PULocationID
+		sourceColumn: pulocationid
 		lineageTag: aceb5e28-6347-5c76-a615-2a5b9eb25764
 
 	/// Inferred from type=int, distinct=256
@@ -63,7 +63,7 @@ table 'Fact Nyc Tlc'
 		dataType: int64
 		summarizeBy: sum
 		formatString: #,0
-		sourceColumn: DOLocationID
+		sourceColumn: dolocationid
 		lineageTag: 3eea7d88-1e57-546e-8daa-387566aa3173
 
 	/// Inferred from type=int, distinct=4
@@ -143,7 +143,7 @@ table 'Fact Nyc Tlc'
 		dataType: double
 		summarizeBy: sum
 		formatString: #,0.00
-		sourceColumn: Airport_fee
+		sourceColumn: airport_fee
 		lineageTag: 2267cb1d-e111-5a73-a226-3c3925aa8616
 
 	/// Inferred from type=decimal, distinct=3
@@ -167,6 +167,6 @@ table 'Fact Nyc Tlc'
 		source =
 			let
 			    Source = Parquet.Document(File.Contents(SourcePath)),
-			    SelectedColumns = Table.SelectColumns(Source, {"VendorID", "tpep_pickup_datetime", "tpep_dropoff_datetime", "passenger_count", "trip_distance", "RatecodeID", "PULocationID", "DOLocationID", "payment_type", "fare_amount", "extra", "mta_tax", "tip_amount", "tolls_amount", "improvement_surcharge", "total_amount", "congestion_surcharge", "Airport_fee", "cbd_congestion_fee", "store_and_fwd_flag"})
+			    SelectedColumns = Table.SelectColumns(Source, {"vendorid", "tpep_pickup_datetime", "tpep_dropoff_datetime", "passenger_count", "trip_distance", "ratecodeid", "pulocationid", "dolocationid", "payment_type", "fare_amount", "extra", "mta_tax", "tip_amount", "tolls_amount", "improvement_surcharge", "total_amount", "congestion_surcharge", "airport_fee", "cbd_congestion_fee", "store_and_fwd_flag"})
 			in
 			    SelectedColumns

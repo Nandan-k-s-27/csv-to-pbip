@@ -15,13 +15,17 @@
 
 ```bash
 # Default strict metadata-only mode (zero rows, values, stats, or paths leave the machine)
-uv run csv-to-pbip generate "path/to/data" --out output/project
+uv run csv-to-pbip generate "path/to/data" --out output
 
 # Zero-knowledge mode (also replaces table/column/dataset names with opaque tokens)
-uv run csv-to-pbip generate "path/to/data" --out output/project --governance zero_knowledge
+uv run csv-to-pbip generate "path/to/data" --out output --governance zero_knowledge
 
 # Air-gapped offline mode (zero network calls; mathematically blocks non-mock clients)
-uv run csv-to-pbip generate "path/to/data" --out output/project --governance airgap
+uv run csv-to-pbip generate "path/to/data" --out output --governance airgap
+
+# Standalone governance scan & hash-chained audit report (configured via config/*.yaml)
+uv run csv-to-pbip govern "path/to/data" --role analyst --purpose analytics
+uv run csv-to-pbip audit --format markdown
 ```
 
 ## Defense-in-Depth Controls
@@ -37,3 +41,4 @@ uv run csv-to-pbip generate "path/to/data" --out output/project --governance air
 
 - In **`strict`** mode, column names and structural metadata (types, cardinality ratios, null percentages, pattern flags) are sent to the configured LLM API (`GEMINI_API_KEY`). Use **`zero_knowledge`** if column/table names themselves are confidential, or **`airgap`** if your compliance policy forbids any external API call.
 - `governance_audit.json` protects against accidental leakage into LLM APIs and logs; it does not replace OS disk encryption, IAM/RBAC, or your enterprise LLM vendor's zero-data-retention DPA.
+- For the full RBAC/ABAC, sanitization, AST SQL guard, prompt-injection scanner, and tamper-evident audit framework, see [AI Data Governance Framework](AI_DATA_GOVERNANCE_FRAMEWORK.md) (`config/governance.yaml`, `config/security.yaml`).

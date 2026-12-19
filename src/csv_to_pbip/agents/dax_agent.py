@@ -3,20 +3,25 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from pydantic import BaseModel
 
-from csv_to_pbip.agents.base import AgentRunResult, BaseAgent
+from csv_to_pbip.agents.base import AgentRunResult, BaseAgent, extract_prompt_section
 from csv_to_pbip.agents.llm_client import LLMClient, get_mock_client
 from csv_to_pbip.governance import redact_model_for_llm
 from csv_to_pbip.specs.analysis import AnalysisSpec
 from csv_to_pbip.specs.measures import MeasureDefinitionSpec, MeasureSetSpec
 from csv_to_pbip.specs.model import ModelSpec
 
+_START_DATE_RE = re.compile(r"\b(?:created|start|started|opened|pickup)\b", re.IGNORECASE)
+_END_DATE_RE = re.compile(r"\b(?:closed|end|ended|resolved|completed|dropoff)\b", re.IGNORECASE)
+
 
 def build_deterministic_measures_json(analysis: AnalysisSpec, model: ModelSpec) -> str:
     """Deterministically select pattern-based DAX measures for offline/--mock mode."""
+    _ = analysis
     fact_table = next((t for t in model.tables if t.table_kind == "fact"), model.tables[0])
     dim_tables = [t for t in model.tables if t.table_kind == "dimension"]
     has_dim_date = any(t.name == "Dim Date" and t.is_date_table for t in model.tables)
@@ -129,7 +134,9 @@ def build_deterministic_measures_json(analysis: AnalysisSpec, model: ModelSpec) 
     # % of Total & Rank for first dimension (prefer descriptive non-key column)
     if dim_tables and dim_tables[0].columns:
         d_table = dim_tables[0]
-        d_col = next((c for c in d_table.columns if not c.is_key and not c.is_hidden), d_table.columns[0])
+        d_col = next(
+            (c for c in d_table.columns if not c.is_key and not c.is_hidden), d_table.columns[0]
+        )
         measures.append(
             MeasureDefinitionSpec(
                 name=f"{primary_measure} % of Total",
@@ -146,13 +153,12 @@ def build_deterministic_measures_json(analysis: AnalysisSpec, model: ModelSpec) 
 
     # Domain KPIs for service-request / ticket datasets (created + closed dates)
     date_cols = [c for c in fact_table.columns if c.data_type == "dateTime"]
-    created_col = next((c for c in date_cols if "created" in c.name.lower() or "start" in c.name.lower() or "pickup" in c.name.lower()), None)
+    created_col = next((c for c in date_cols if _START_DATE_RE.search(c.name)), None)
     closed_col = next(
         (
             c
             for c in date_cols
-            if (created_col is None or c.name != created_col.name)
-            and ("closed" in c.name.lower() or "end" in c.name.lower() or "dropoff" in c.name.lower())
+            if (created_col is None or c.name != created_col.name) and _END_DATE_RE.search(c.name)
         ),
         None,
     )
@@ -197,7 +203,9 @@ def normalize_measure_columns(measure_set: MeasureSetSpec, model: ModelSpec) -> 
     lookup: dict[str, dict[str, str]] = {}
     exact_names: dict[str, set[str]] = {}
     dim_date_table = next((t for t in model.tables if t.name == "Dim Date"), None)
-    dim_date_col = dim_date_table.date_column if (dim_date_table and dim_date_table.date_column) else "Date"
+    dim_date_col = (
+        dim_date_table.date_column if (dim_date_table and dim_date_table.date_column) else "Date"
+    )
     dim_date_cols = {c.name for c in dim_date_table.columns} if dim_date_table else {"Date"}
 
     for table in model.tables:
@@ -280,10 +288,12 @@ class DaxAgent(BaseAgent[MeasureSetSpec]):
         if mock_client is not None and self.agent_name not in mock_client.handlers:
 
             def _mock_handler(_sys: str, user_prompt: str, _schema: type[BaseModel]) -> str:
-                a_part = user_prompt.split("ANALYSIS_JSON:\n", 1)[1].split("\n\nMODEL_JSON:\n", 1)[0]
-                m_part = user_prompt.split("\n\nMODEL_JSON:\n", 1)[1].split("\n\nPREVIOUS OUTPUT FAILED", 1)[0]
-                analysis = AnalysisSpec.model_validate_json(a_part.strip())
-                model = ModelSpec.model_validate_json(m_part.strip())
+                a_part = extract_prompt_section(
+                    user_prompt, "ANALYSIS_JSON:\n", ("\n\nMODEL_JSON:\n",)
+                )
+                m_part = extract_prompt_section(user_prompt, "\n\nMODEL_JSON:\n")
+                analysis = AnalysisSpec.model_validate_json(a_part)
+                model = ModelSpec.model_validate_json(m_part)
                 return build_deterministic_measures_json(analysis, model)
 
             mock_client.register_handler(self.agent_name, _mock_handler)

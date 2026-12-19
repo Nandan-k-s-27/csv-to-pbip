@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 from csv_to_pbip.compilers.layout import PAGE_HEIGHT, PAGE_WIDTH, grid_to_pixels
+from csv_to_pbip.compilers.quoting import is_safe_path_segment
 from csv_to_pbip.specs.measures import MeasureSetSpec
 from csv_to_pbip.specs.model import ModelSpec
 from csv_to_pbip.specs.report import ReportSpec
@@ -25,7 +26,7 @@ def validate_report_layout(report: ReportSpec, max_visuals_per_page: int = 8) ->
 
     seen_page_ids: set[str] = set()
     for page in report.pages:
-        if not page.id or any(ch in page.id for ch in ("/", "\\")):
+        if not is_safe_path_segment(page.id):
             errors.append(f"Invalid page id '{page.id}'.")
         if page.id in seen_page_ids:
             errors.append(f"Duplicate page id '{page.id}'.")
@@ -39,7 +40,7 @@ def validate_report_layout(report: ReportSpec, max_visuals_per_page: int = 8) ->
         seen_visual_ids: set[str] = set()
         boxes: list[tuple[str, int, int, int, int]] = []
         for vis in page.visuals:
-            if not vis.id or any(ch in vis.id for ch in ("/", "\\")):
+            if not is_safe_path_segment(vis.id):
                 errors.append(f"Page '{page.id}' has invalid visual id '{vis.id}'.")
             if vis.id in seen_visual_ids:
                 errors.append(f"Page '{page.id}' has duplicate visual id '{vis.id}'.")
@@ -54,9 +55,7 @@ def validate_report_layout(report: ReportSpec, max_visuals_per_page: int = 8) ->
                 overlap_x = b.x < ox + ow and ox < b.x + b.width
                 overlap_y = b.y < oy + oh and oy < b.y + b.height
                 if overlap_x and overlap_y:
-                    errors.append(
-                        f"Page '{page.id}' visuals '{vis.id}' and '{other_id}' overlap."
-                    )
+                    errors.append(f"Page '{page.id}' visuals '{vis.id}' and '{other_id}' overlap.")
             boxes.append((vis.id, b.x, b.y, b.width, b.height))
 
     return LayoutCheckResult(passed=len(errors) == 0, errors=errors)

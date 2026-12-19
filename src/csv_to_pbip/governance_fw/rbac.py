@@ -16,7 +16,9 @@ def get_role_policy(config: GovernanceConfig, role: str) -> RolePolicy | None:
     return config.roles.get(role)
 
 
-def is_tool_allowed_for_role(config: GovernanceConfig, principal: Principal, tool_name: str) -> tuple[bool, str]:
+def is_tool_allowed_for_role(
+    config: GovernanceConfig, principal: Principal, tool_name: str
+) -> tuple[bool, str]:
     """Check whether principal's role grants least-privilege access to tool_name."""
     role_pol = get_role_policy(config, principal.role)
     if role_pol is None:
@@ -41,7 +43,10 @@ def check_rbac_column_access(
         return False, "Action is BLOCK by policy."
     if action not in role_pol.allowed_actions:
         return False, f"Role '{principal.role}' cannot perform action '{action}'."
-    if action == "ALLOW" and CLASSIFICATION_RANK[classification] > CLASSIFICATION_RANK[role_pol.max_classification]:
+    if (
+        action == "ALLOW"
+        and CLASSIFICATION_RANK[classification] > CLASSIFICATION_RANK[role_pol.max_classification]
+    ):
         return (
             False,
             f"Classification '{classification}' exceeds role '{principal.role}' max '{role_pol.max_classification}'.",

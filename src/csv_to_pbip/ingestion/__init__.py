@@ -122,5 +122,6 @@ __all__ = [
     "compute_file_sha256",
     "detect_and_validate_format",
     "open_governed_source",
+    "read_parquet_metadata",
     "verify_file_integrity",
 ]

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 import polars as pl
@@ -27,7 +27,6 @@ class ChunkLoadStats:
     script_cells_detected: int = 0
     scan_complete: bool = True
     chunks_processed: int = 0
-    sample_errors: list[str] = field(default_factory=list)
 
 
 def iter_delimited_chunks(
@@ -58,19 +57,16 @@ def iter_delimited_chunks(
         total_rows = 0
 
         def _flush(rows: list[list[str | None]]) -> pl.DataFrame:
-            data = {
-                headers[idx]: [r[idx] for r in rows]
-                for idx in range(expected_width)
-            }
-            return pl.DataFrame(data, schema={h: pl.Utf8 for h in headers})
+            data = {headers[idx]: [r[idx] for r in rows] for idx in range(expected_width)}
+            return pl.DataFrame(data, schema=dict.fromkeys(headers, pl.Utf8))
 
         for row in reader:
+            if not row:
+                continue
             if max_scan_rows is not None and total_rows >= max_scan_rows:
                 if stats is not None:
                     stats.scan_complete = False
                 break
-            if not row:
-                continue
             if len(row) != expected_width:
                 if stats is not None:
                     stats.malformed_rows += 1

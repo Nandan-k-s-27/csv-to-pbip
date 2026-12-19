@@ -16,6 +16,13 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
+      - name: Verify tag matches package version
+        run: |
+          uv run python -c "import os, tomllib; tag=os.environ['GITHUB_REF_NAME'].lstrip('v'); ver=tomllib.load(open('pyproject.toml','rb'))['project']['version']; assert tag == ver, f'Tag {tag} != pyproject version {ver}'"
+      - name: Install dependencies and run tests
+        run: |
+          uv sync --frozen
+          uv run pytest
       - name: Build Python package
         run: uv build
       - name: Package example PBIPs

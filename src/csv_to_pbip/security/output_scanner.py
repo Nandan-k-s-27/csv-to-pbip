@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -62,7 +63,18 @@ def scan_output_payload(
             total_hits += 1
 
     for tenant_marker in other_tenant_ids:
-        if len(tenant_marker) >= 4 and tenant_marker.lower() in low_text:
+        marker = tenant_marker.strip()
+        if not marker:
+            continue
+        if len(marker) >= 4:
+            matched = marker.lower() in low_text
+        else:
+            matched = bool(
+                re.search(
+                    rf"(?<![A-Za-z0-9]){re.escape(marker)}(?![A-Za-z0-9])", text, re.IGNORECASE
+                )
+            )
+        if matched:
             rules.add("cross_tenant_leak")
             total_hits += 1
 

@@ -10,7 +10,33 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from csv_to_pbip.specs.analysis import AnalysisSpec, CandidateKPI
+from csv_to_pbip.security.patterns import (
+    CREDIT_CARD_VALUE_RE as _DLP_CARD_RE,
+)
+from csv_to_pbip.security.patterns import (
+    EMAIL_VALUE_RE as _DLP_EMAIL_RE,
+)
+from csv_to_pbip.security.patterns import (
+    INDIA_AADHAAR_VALUE_RE as _DLP_INDIA_AADHAAR_RE,
+)
+from csv_to_pbip.security.patterns import (
+    INDIA_PAN_VALUE_RE as _DLP_INDIA_PAN_RE,
+)
+from csv_to_pbip.security.patterns import (
+    IPV4_VALUE_RE as _DLP_IPV4_RE,
+)
+from csv_to_pbip.security.patterns import (
+    PHONE_VALUE_RE as _DLP_PHONE_RE,
+)
+from csv_to_pbip.security.patterns import (
+    SECRET_VALUE_RE as _DLP_SECRET_RE,
+)
+from csv_to_pbip.security.patterns import (
+    US_SSN_VALUE_RE as _DLP_SSN_RE,
+)
+from csv_to_pbip.security.patterns import (
+    passes_luhn,
+)
 from csv_to_pbip.specs.measures import MeasureSetSpec
 from csv_to_pbip.specs.model import ModelSpec
 from csv_to_pbip.specs.profile import ColumnProfile, ProfileSpec
@@ -19,26 +45,14 @@ from csv_to_pbip.specs.report import ReportSpec
 GovernanceMode = Literal["strict", "zero_knowledge", "airgap", "standard"]
 REDACTED_SOURCE = "<redacted>"
 
-# Compiled outbound DLP patterns (never log matched values, only rule name and count).
-_DLP_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
-_DLP_SSN_RE = re.compile(r"\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b")
-_DLP_INDIA_PAN_RE = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")
-_DLP_INDIA_AADHAAR_RE = re.compile(r"\b[2-9]\d{3}[\s-]\d{4}[\s-]\d{4}\b")
-_DLP_PHONE_RE = re.compile(
-    r"(?<!\d)(?:\+\d{1,3}[-.\s](?:\(?\d{2,4}\)?[-.\s]\d{3,4}[-.\s]\d{3,4}|\d{4,5}[-.\s]\d{4,5})|\(\d{3}\)[-.\s]?\d{3}[-.\s]\d{4}|\d{3}-\d{3}-\d{4}|[6-9]\d{4}[-.\s]\d{5})(?!\d)"
-)
-_DLP_CARD_RE = re.compile(r"(?<![A-Za-z0-9_-])(?:\d[ -]?){13,19}(?![A-Za-z0-9_-])")
-_DLP_IPV4_RE = re.compile(
-    r"\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b"
-)
-_DLP_SECRET_RE = re.compile(
-    r"\b(?:AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b"
-)
+# Local path patterns (outbound DLP only; never log matched values).
 _DLP_WIN_PATH_RE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:\\{1,2}[^\s\"',}\]]+")
 _DLP_POSIX_PATH_RE = re.compile(r"(?<![:/\w])/(?:Users|home|root|mnt|var/data)/[^\s\"',}\]]+")
 
 _STRUCTURAL_TABLES = frozenset({"Dim Date", "_Measures"})
-_CANONICAL_DATE_COLS = frozenset({"Date", "Year", "Quarter", "MonthNumber", "MonthName", "YearMonth"})
+_CANONICAL_DATE_COLS = frozenset(
+    {"Date", "Year", "Quarter", "MonthNumber", "MonthName", "YearMonth"}
+)
 
 
 class GovernanceViolationError(RuntimeError):
@@ -150,19 +164,12 @@ class GovernanceAuditReport(BaseModel):
     calls: list[AuditCallEvent] = Field(default_factory=list)
 
 
-def passes_luhn(digits: str) -> bool:
-    """Return True when a numeric string (13-19 digits) passes the Luhn checksum."""
-    if not digits.isdigit() or not (13 <= len(digits) <= 19):
-        return False
-    total = 0
-    for idx, ch in enumerate(reversed(digits)):
-        num = int(ch)
-        if idx % 2 == 1:
-            num *= 2
-            if num > 9:
-                num -= 9
-        total += num
-    return total % 10 == 0
+def _format_dlp_block_message(agent_name: str, findings: list[DlpFinding]) -> str:
+    summary = ", ".join(f"{f.rule}({f.count})" for f in findings)
+    return (
+        f"Outbound DLP blocked '{agent_name}' prompt due to potential client data leak: {summary}. "
+        "No data was transmitted."
+    )
 
 
 def scan_prompt_for_leaks(
@@ -199,7 +206,7 @@ def scan_prompt_for_leaks(
 
     if forbidden_values:
         low_text = text.lower()
-        fp_hits = sum(1 for val in forbidden_values if val.lower() in low_text)
+        fp_hits = sum(1 for val in forbidden_values if len(val) >= 2 and val.lower() in low_text)
         _record("pii_value_fingerprint", fp_hits)
 
     return [DlpFinding(rule=r, count=c) for r, c in sorted(counts.items())]
@@ -221,11 +228,7 @@ def enforce_outbound_dlp(
         check_paths=check_paths,
     )
     if findings:
-        summary = ", ".join(f"{f.rule}({f.count})" for f in findings)
-        raise GovernanceViolationError(
-            f"Outbound DLP blocked '{agent_name}' prompt due to potential client data leak: {summary}. "
-            "No data was transmitted."
-        )
+        raise GovernanceViolationError(_format_dlp_block_message(agent_name, findings))
     return findings
 
 
@@ -253,7 +256,9 @@ def redact_profile_for_llm(profile: ProfileSpec, policy: GovernancePolicy) -> Pr
             "source_path": REDACTED_SOURCE if policy.redact_paths else profile.source_path,
             "columns": redacted_cols,
             "sample_rows": list(profile.sample_rows) if policy.include_sample_rows else [],
-            "sample_rows_included": bool(policy.include_sample_rows and profile.sample_rows_included),
+            "sample_rows_included": bool(
+                policy.include_sample_rows and profile.sample_rows_included
+            ),
         }
     )
 
@@ -388,108 +393,9 @@ class SchemaPseudonymizer:
                 ],
                 "sample_rows": [],
                 "sample_rows_included": False,
-                "pii_masked_columns": [self.col_to_token.get(c, c) for c in profile.pii_masked_columns],
-            }
-        )
-
-    def deanonymize_analysis(self, analysis: AnalysisSpec) -> AnalysisSpec:
-        restore = self._text_restore_map
-        restored_cols = [
-            col.model_copy(
-                update={
-                    "name": self.token_to_col_source.get(col.name, self.token_to_col_display.get(col.name, col.name)),
-                    "suggested_display_name": _replace_tokens(col.suggested_display_name, restore),
-                    "rationale": _replace_tokens(col.rationale, restore),
-                    "dimension_group": (
-                        _replace_tokens(col.dimension_group, restore)
-                        if col.dimension_group
-                        else None
-                    ),
-                }
-            )
-            for col in analysis.columns
-        ]
-        restored_kpis = [
-            CandidateKPI(
-                name=_replace_tokens(k.name, restore),
-                description=_replace_tokens(k.description, restore),
-                formula_hint=_replace_tokens(k.formula_hint, restore),
-                required_columns=[
-                    self.token_to_col_source.get(c, self.token_to_col_display.get(c, c))
-                    for c in k.required_columns
+                "pii_masked_columns": [
+                    self.col_to_token.get(c, c) for c in profile.pii_masked_columns
                 ],
-            )
-            for k in analysis.candidate_kpis
-        ]
-        return analysis.model_copy(
-            update={
-                "dataset_name": self.token_to_dataset.get(analysis.dataset_name, analysis.dataset_name),
-                "domain": _replace_tokens(analysis.domain, restore),
-                "grain": _replace_tokens(analysis.grain, restore),
-                "primary_date_column": (
-                    self.token_to_col_source.get(
-                        analysis.primary_date_column, analysis.primary_date_column
-                    )
-                    if analysis.primary_date_column
-                    else None
-                ),
-                "secondary_date_columns": [
-                    self.token_to_col_source.get(c, c) for c in analysis.secondary_date_columns
-                ],
-                "columns": restored_cols,
-                "candidate_kpis": restored_kpis,
-                "sanity_overrides": [_replace_tokens(s, restore) for s in analysis.sanity_overrides],
-            }
-        )
-
-    def anonymize_analysis(self, analysis: AnalysisSpec) -> AnalysisSpec:
-        ds_tok = self.dataset_to_token.get(analysis.dataset_name) or self._register_dataset(
-            analysis.dataset_name
-        )
-        anon_cols = []
-        for col in analysis.columns:
-            tok = self.col_source_to_token.get(col.name) or self.col_to_token.get(col.name)
-            if tok is None:
-                tok = self._register_col(display_name=col.name, source_name=col.name)
-            anon_cols.append(
-                col.model_copy(
-                    update={
-                        "name": tok,
-                        "rationale": f"Role={col.role}",
-                        "suggested_display_name": tok,
-                        "dimension_group": None,
-                    }
-                )
-            )
-        return analysis.model_copy(
-            update={
-                "dataset_name": ds_tok,
-                "domain": "Anonymized Analytics",
-                "grain": f"One row per {ds_tok} record",
-                "primary_date_column": (
-                    self.col_source_to_token.get(
-                        analysis.primary_date_column, analysis.primary_date_column
-                    )
-                    if analysis.primary_date_column
-                    else None
-                ),
-                "secondary_date_columns": [
-                    self.col_source_to_token.get(c, c) for c in analysis.secondary_date_columns
-                ],
-                "columns": anon_cols,
-                "candidate_kpis": [
-                    CandidateKPI(
-                        name=f"kpi_{idx + 1}",
-                        description="Anonymized KPI candidate",
-                        formula_hint="aggregation",
-                        required_columns=[
-                            self.col_source_to_token.get(c, self.col_to_token.get(c, c))
-                            for c in k.required_columns
-                        ],
-                    )
-                    for idx, k in enumerate(analysis.candidate_kpis)
-                ],
-                "sanity_overrides": [],
             }
         )
 
@@ -575,9 +481,7 @@ class SchemaPseudonymizer:
             restored_cols = [
                 col.model_copy(
                     update={
-                        "name": self.token_to_col_display.get(
-                            col.name, _restore_label(col.name)
-                        ),
+                        "name": self.token_to_col_display.get(col.name, _restore_label(col.name)),
                         "source_column": self.token_to_col_source.get(
                             col.source_column, col.source_column
                         ),
@@ -610,13 +514,15 @@ class SchemaPseudonymizer:
                 update={
                     "name": _restore_label(rel.name),
                     "from_table": table_rename_map.get(
-                        rel.from_table, self.token_to_table.get(rel.from_table, _restore_label(rel.from_table))
+                        rel.from_table,
+                        self.token_to_table.get(rel.from_table, _restore_label(rel.from_table)),
                     ),
                     "from_column": self.token_to_col_display.get(
                         rel.from_column, _restore_label(rel.from_column)
                     ),
                     "to_table": table_rename_map.get(
-                        rel.to_table, self.token_to_table.get(rel.to_table, _restore_label(rel.to_table))
+                        rel.to_table,
+                        self.token_to_table.get(rel.to_table, _restore_label(rel.to_table)),
                     ),
                     "to_column": self.token_to_col_display.get(
                         rel.to_column, _restore_label(rel.to_column)
@@ -636,68 +542,38 @@ class SchemaPseudonymizer:
 
     def deanonymize_measures(self, measures: MeasureSetSpec) -> MeasureSetSpec:
         restore = self._text_restore_map
-        restored = []
-        for m in measures.measures:
-            restored.append(
-                m.model_copy(
-                    update={
-                        "name": _replace_tokens(m.name, restore, case_insensitive=True),
-                        "table": self.token_to_table.get(m.table, m.table),
-                        "base_table": (
-                            self.token_to_table.get(m.base_table, m.base_table)
-                            if m.base_table
-                            else None
-                        ),
-                        "column": (
-                            self.token_to_col_display.get(
-                                m.column, _replace_tokens(m.column, restore, case_insensitive=True)
-                            )
-                            if m.column
-                            else None
-                        ),
-                        "numerator_measure": (
-                            _replace_tokens(m.numerator_measure, restore, case_insensitive=True)
-                            if m.numerator_measure
-                            else None
-                        ),
-                        "denominator_measure": (
-                            _replace_tokens(m.denominator_measure, restore, case_insensitive=True)
-                            if m.denominator_measure
-                            else None
-                        ),
-                        "start_date_column": (
-                            self.token_to_col_display.get(
-                                m.start_date_column,
-                                _replace_tokens(m.start_date_column, restore, case_insensitive=True),
-                            )
-                            if m.start_date_column
-                            else None
-                        ),
-                        "end_date_column": (
-                            self.token_to_col_display.get(
-                                m.end_date_column,
-                                _replace_tokens(m.end_date_column, restore, case_insensitive=True),
-                            )
-                            if m.end_date_column
-                            else None
-                        ),
-                        "category_table": (
-                            self.token_to_table.get(m.category_table, m.category_table)
-                            if m.category_table
-                            else None
-                        ),
-                        "dimension_column": (
-                            self.token_to_col_display.get(
-                                m.dimension_column,
-                                _replace_tokens(m.dimension_column, restore, case_insensitive=True),
-                            )
-                            if m.dimension_column
-                            else None
-                        ),
-                        "description": _replace_tokens(m.description, restore, case_insensitive=True),
-                    }
-                )
+
+        def _restore_col(value: str | None) -> str | None:
+            if not value:
+                return None
+            return self.token_to_col_display.get(
+                value, _replace_tokens(value, restore, case_insensitive=True)
             )
+
+        def _restore_tbl(value: str | None) -> str | None:
+            return self.token_to_table.get(value, value) if value else None
+
+        def _restore_text(value: str | None) -> str | None:
+            return _replace_tokens(value, restore, case_insensitive=True) if value else None
+
+        restored = [
+            m.model_copy(
+                update={
+                    "name": _replace_tokens(m.name, restore, case_insensitive=True),
+                    "table": self.token_to_table.get(m.table, m.table),
+                    "base_table": _restore_tbl(m.base_table),
+                    "column": _restore_col(m.column),
+                    "numerator_measure": _restore_text(m.numerator_measure),
+                    "denominator_measure": _restore_text(m.denominator_measure),
+                    "start_date_column": _restore_col(m.start_date_column),
+                    "end_date_column": _restore_col(m.end_date_column),
+                    "category_table": _restore_tbl(m.category_table),
+                    "dimension_column": _restore_col(m.dimension_column),
+                    "description": _replace_tokens(m.description, restore, case_insensitive=True),
+                }
+            )
+            for m in measures.measures
+        ]
         return measures.model_copy(update={"measures": restored})
 
     def deanonymize_report(self, report: ReportSpec) -> ReportSpec:
@@ -725,7 +601,9 @@ class SchemaPseudonymizer:
                     vis.model_copy(
                         update={
                             "title": _replace_tokens(vis.title, restore, case_insensitive=True),
-                            "alt_text": _replace_tokens(vis.alt_text, restore, case_insensitive=True),
+                            "alt_text": _replace_tokens(
+                                vis.alt_text, restore, case_insensitive=True
+                            ),
                             "bindings": restored_bindings,
                         }
                     )
@@ -733,7 +611,9 @@ class SchemaPseudonymizer:
             restored_pages.append(
                 page.model_copy(
                     update={
-                        "display_name": _replace_tokens(page.display_name, restore, case_insensitive=True),
+                        "display_name": _replace_tokens(
+                            page.display_name, restore, case_insensitive=True
+                        ),
                         "visuals": restored_visuals,
                     }
                 )
@@ -799,11 +679,7 @@ class GovernedLLMClient:
                         dlp_findings=findings,
                     )
                 )
-                summary = ", ".join(f"{f.rule}({f.count})" for f in findings)
-                raise GovernanceViolationError(
-                    f"Outbound DLP blocked '{agent_name}' prompt due to potential client data leak: {summary}. "
-                    "No data was transmitted."
-                )
+                raise GovernanceViolationError(_format_dlp_block_message(agent_name, findings))
 
         if not self.is_mock:
             self.audit.network_calls_made += 1

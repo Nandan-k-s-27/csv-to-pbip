@@ -78,9 +78,7 @@ def detect_and_validate_format(
     if size_bytes == 0:
         raise ValueError(f"Source file is empty: {path.name}")
     if size_bytes > int(max_file_size_mb * 1024 * 1024):
-        raise ValueError(
-            f"Source file exceeds max_file_size_mb={max_file_size_mb}: {path.name}"
-        )
+        raise ValueError(f"Source file exceeds max_file_size_mb={max_file_size_mb}: {path.name}")
 
     with path.open("rb") as fh:
         head = fh.read(65536)
@@ -116,12 +114,15 @@ def detect_and_validate_format(
                 f"Disallowed binary content ({label}) detected in '{path.name}' with extension '{ext}'."
             )
     if b"\x00" in head[:4096]:
-        raise ValueError(f"Null bytes detected in text file '{path.name}'; file may be corrupted or binary.")
+        raise ValueError(
+            f"Null bytes detected in text file '{path.name}'; file may be corrupted or binary."
+        )
 
     encoding = _sniff_text_encoding(head)
     decoded = head.decode(encoding, errors="replace").lstrip("\ufeff")
     delimiter = _sniff_delimiter(decoded, expected)
-    if expected == "tsv" and "\t" not in decoded.splitlines()[0]:
+    lines = decoded.splitlines()
+    if expected == "tsv" and (not lines or "\t" not in lines[0]):
         raise ValueError(
             f"Format mismatch for '{path.name}': extension is .tsv but header contains no tab delimiter."
         )

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import uuid
 from pathlib import Path
@@ -11,36 +10,15 @@ from pathlib import Path
 from jinja2 import Environment, StrictUndefined
 
 from csv_to_pbip.compilers.m_query import build_source_path_expression, build_table_m_partition
-from csv_to_pbip.specs.measures import MeasureDefinitionSpec, MeasureSetSpec
-from csv_to_pbip.specs.model import ModelSpec, TableSpec
+from csv_to_pbip.compilers.quoting import quote_ident, safe_filename, single_line
+from csv_to_pbip.specs.measures import MeasureDefinitionSpec
+from csv_to_pbip.specs.model import ModelSpec
 
-DEFINITION_PBISM_SCHEMA = (
-    "https://developer.microsoft.com/json-schemas/fabric/item/semanticModel/definitionProperties/1.0.0/schema.json"
-)
-
-
-_SAFE_TMDL_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_UNSAFE_FILENAME_RE = re.compile(r'[<>:"/\\|?*]+')
-
-
-def _quote_tmdl_name(name: str) -> str:
-    """Quote a TMDL object name in single quotes if it is not a simple identifier."""
-    if not _SAFE_TMDL_IDENT_RE.fullmatch(name):
-        escaped = name.replace("'", "''")
-        return f"'{escaped}'"
-    return name
-
-
-def _single_line(text: str) -> str:
-    return " ".join(text.splitlines()).strip()
+DEFINITION_PBISM_SCHEMA = "https://developer.microsoft.com/json-schemas/fabric/item/semanticModel/definitionProperties/1.0.0/schema.json"
 
 
 def _indent_dax(expr: str) -> str:
     return "\n\t\t".join(expr.splitlines())
-
-
-def _safe_filename(name: str) -> str:
-    return _UNSAFE_FILENAME_RE.sub("_", name).strip() or "table"
 
 
 def _stable_guid(seed: str) -> str:
@@ -77,8 +55,8 @@ TABLE_TMDL_TMPL = """{% if table.description %}/// {{ single_line(table.descript
 {% endif %}
 {% for m in measures %}{% if m.description %}\t/// {{ single_line(m.description) }}
 {% endif %}\tmeasure {{ quote_name(m.name) }} = {{ indent_dax(m.dax) }}
-{% if m.format_string %}\t\tformatString: {{ m.format_string }}
-{% endif %}{% if m.display_folder %}\t\tdisplayFolder: {{ m.display_folder }}
+{% if m.format_string %}\t\tformatString: {{ single_line(m.format_string) }}
+{% endif %}{% if m.display_folder %}\t\tdisplayFolder: {{ single_line(m.display_folder) }}
 {% endif %}\t\tlineageTag: {{ stable_guid("measure:" + table.name + ":" + m.name) }}
 
 {% endfor %}{% for col in table.columns %}{% if col.description %}\t/// {{ single_line(col.description) }}
@@ -87,8 +65,8 @@ TABLE_TMDL_TMPL = """{% if table.description %}/// {{ single_line(table.descript
 {% if col.is_key %}\t\tisKey
 {% endif %}{% if col.is_hidden %}\t\tisHidden
 {% endif %}\t\tsummarizeBy: {{ col.summarize_by }}
-{% if col.format_string %}\t\tformatString: {{ col.format_string }}
-{% endif %}{% if col.data_category %}\t\tdataCategory: {{ col.data_category }}
+{% if col.format_string %}\t\tformatString: {{ single_line(col.format_string) }}
+{% endif %}{% if col.data_category %}\t\tdataCategory: {{ single_line(col.data_category) }}
 {% endif %}{% if col.sort_by_column %}\t\tsortByColumn: {{ quote_name(col.sort_by_column) }}
 {% endif %}\t\tsourceColumn: {{ quote_name(col.source_column) }}
 \t\tlineageTag: {{ stable_guid("col:" + table.name + ":" + col.name) }}
@@ -107,13 +85,22 @@ TABLE_TMDL_TMPL = """{% if table.description %}/// {{ single_line(table.descript
 {% endfor %}"""
 
 
-def _render(template_src: str, **ctx: object) -> str:
-    env = Environment(undefined=StrictUndefined, keep_trailing_newline=True)
-    env.globals["quote_name"] = _quote_tmdl_name
-    env.globals["stable_guid"] = _stable_guid
-    env.globals["single_line"] = _single_line
-    env.globals["indent_dax"] = _indent_dax
-    return env.from_string(template_src).render(**ctx)
+_JINJA_ENV = Environment(undefined=StrictUndefined, keep_trailing_newline=True)
+_JINJA_ENV.globals["quote_name"] = quote_ident
+_JINJA_ENV.globals["stable_guid"] = _stable_guid
+_JINJA_ENV.globals["single_line"] = single_line
+_JINJA_ENV.globals["indent_dax"] = _indent_dax
+_COMPILED_TEMPLATES = {
+    "database": _JINJA_ENV.from_string(DATABASE_TMDL_TMPL),
+    "model": _JINJA_ENV.from_string(MODEL_TMDL_TMPL),
+    "expressions": _JINJA_ENV.from_string(EXPRESSIONS_TMDL_TMPL),
+    "relationships": _JINJA_ENV.from_string(RELATIONSHIPS_TMDL_TMPL),
+    "table": _JINJA_ENV.from_string(TABLE_TMDL_TMPL),
+}
+
+
+def _render(template_key: str, **ctx: object) -> str:
+    return _COMPILED_TEMPLATES[template_key].render(**ctx)
 
 
 def compile_semantic_model(
@@ -138,12 +125,12 @@ def compile_semantic_model(
     written.append(pbism_path)
 
     db_path = defn_dir / "database.tmdl"
-    db_path.write_text(_render(DATABASE_TMDL_TMPL, model_name=model_spec.model_name), encoding="utf-8")
+    db_path.write_text(_render("database", model_name=model_spec.model_name), encoding="utf-8")
     written.append(db_path)
 
     model_path = defn_dir / "model.tmdl"
     model_path.write_text(
-        _render(MODEL_TMDL_TMPL, culture=model_spec.culture, tables=model_spec.tables),
+        _render("model", culture=model_spec.culture, tables=model_spec.tables),
         encoding="utf-8",
     )
     written.append(model_path)
@@ -151,7 +138,7 @@ def compile_semantic_model(
     expr_path = defn_dir / "expressions.tmdl"
     expr_path.write_text(
         _render(
-            EXPRESSIONS_TMDL_TMPL,
+            "expressions",
             source_path_expr=build_source_path_expression(model_spec.source_path_default),
         ),
         encoding="utf-8",
@@ -161,7 +148,7 @@ def compile_semantic_model(
     if model_spec.relationships:
         rel_path = defn_dir / "relationships.tmdl"
         rel_path.write_text(
-            _render(RELATIONSHIPS_TMDL_TMPL, relationships=model_spec.relationships),
+            _render("relationships", relationships=model_spec.relationships),
             encoding="utf-8",
         )
         written.append(rel_path)
@@ -181,12 +168,21 @@ def compile_semantic_model(
                 }
             )
 
+    seen_filenames: dict[str, str] = {}
     for table in model_spec.tables:
         m_lines = build_table_m_partition(table, source_format=source_format).splitlines()
-        t_path = tables_dir / f"{_safe_filename(table.name)}.tmdl"
+        file_stem = safe_filename(table.name)
+        lower_stem = file_stem.lower()
+        if lower_stem in seen_filenames:
+            raise ValueError(
+                f"Table filename collision between '{seen_filenames[lower_stem]}' and "
+                f"'{table.name}' (both map to '{file_stem}.tmdl')."
+            )
+        seen_filenames[lower_stem] = table.name
+        t_path = tables_dir / f"{file_stem}.tmdl"
         t_path.write_text(
             _render(
-                TABLE_TMDL_TMPL,
+                "table",
                 table=table,
                 measures=measures_by_table.get(table.name, []),
                 partition_lines=m_lines,
@@ -198,4 +194,4 @@ def compile_semantic_model(
     return written
 
 
-__all__ = ["MeasureSetSpec", "TableSpec", "compile_semantic_model"]
+__all__ = ["compile_semantic_model"]

@@ -14,8 +14,12 @@ from pydantic import BaseModel, Field
 
 from csv_to_pbip.governance_fw.policy_config import QuerySecurityConfig
 
-SYSTEM_CATALOG_SCHEMAS = frozenset({"information_schema", "pg_catalog", "main_meta", "sqlite_master"})
+SYSTEM_CATALOG_SCHEMAS = frozenset(
+    {"information_schema", "pg_catalog", "main_meta", "sqlite_master"}
+)
 SYSTEM_TABLE_PREFIXES = ("duckdb_", "sqlite_", "pg_", "__governance", "__token", "__vault")
+BLOCKED_FUNCTION_PREFIXES = ("duckdb_", "pragma_", "sqlite_")
+EXTRA_BLOCKED_FUNCTIONS = frozenset({"read_text", "read_blob", "sniff_csv", "excel"})
 
 
 class QueryValidationResult(BaseModel):
@@ -165,16 +169,21 @@ def validate_sql_query(
     if has_star and not sec_cfg.allow_select_star:
         errors.append("SELECT * / wildcard projections are forbidden.")
 
-    blocked_fns = {fn.lower() for fn in sec_cfg.blocked_table_functions}
-    for fn in sorted(functions & blocked_fns):
-        errors.append(f"Table/external function '{fn}' is forbidden.")
+    blocked_fns = {fn.lower() for fn in sec_cfg.blocked_table_functions} | EXTRA_BLOCKED_FUNCTIONS
+    errors.extend(
+        f"Table/external function '{fn}' is forbidden."
+        for fn in sorted(functions)
+        if fn in blocked_fns or fn.startswith(BLOCKED_FUNCTION_PREFIXES)
+    )
 
-    approved_tables = {t.lower(): {c.lower() for c in cols} for t, cols in approved_columns_by_table.items()}
+    approved_tables = {
+        t.lower(): {c.lower() for c in cols} for t, cols in approved_columns_by_table.items()
+    }
     if not tables:
         errors.append("Query must reference at least one approved view/table.")
-    for tbl in sorted(tables):
-        if tbl not in approved_tables:
-            errors.append(f"Unauthorized table '{tbl}'.")
+    errors.extend(
+        f"Unauthorized table '{tbl}'." for tbl in sorted(tables) if tbl not in approved_tables
+    )
 
     # Union of allowed columns across referenced approved tables for unqualified column refs
     all_allowed_cols: set[str] = set()

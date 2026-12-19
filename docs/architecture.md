@@ -8,22 +8,22 @@
 CSV / Parquet
    │
    ▼
-[Deterministic Ingest & Profiler] ──► profile.json (Pydantic) + cleaned.parquet
-   │                                   (PII masked; --no-sample-rows supported)
+[Deterministic Ingest & Profiler] ──► profile.json (Pydantic) + cleaned data
+   │                                   (PII masked; strict/zero_knowledge/airgap modes)
    ▼
 [LLM Agent Pipeline] ──► Structured JSON Specs (Pydantic-validated)
    │                        ├─ AnalysisSpec
    │                        ├─ ModelSpec (star schema)
-   │                        ├─ MeasureSpec (pattern-based DAX)
+   │                        ├─ MeasureSetSpec (pattern-based DAX)
    │                        └─ ReportSpec (12-col grid layout)
    ▼
 [Deterministic Compilers] ──► PBIP Project
    │                        ├─ *.pbip
    │                        ├─ *.SemanticModel/ (TMDL + M queries)
-   │                        └─ *.Report/ (PBIR JSON + theme)
+   │                        └─ *.Report/ (PBIR JSON + StaticResources theme)
    ▼
-[Validators] ──► Schema check, TMDL structural check, integrity, DAX lint, layout
-   └─ On failure: feed errors back to responsible agent (max 3 retries)
+[Validators & Audit] ──► Schema, TMDL, integrity, DAX lint, layout, output DLP scan
+   └─ On failure: retry responsible agent (max 3 retries); write governance_audit.json & run_manifest.json
 ```
 
 ## Power BI Project (PBIP) Format Status

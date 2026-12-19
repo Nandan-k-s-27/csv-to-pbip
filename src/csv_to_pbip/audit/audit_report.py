@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from csv_to_pbip.audit.access_logger import verify_audit_chain
+from csv_to_pbip.audit.access_logger import GENESIS_HASH, _compute_entry_hash
 
 
 class GovernanceMetricsReport(BaseModel):
@@ -27,16 +27,19 @@ class GovernanceMetricsReport(BaseModel):
     recent_violations: list[dict[str, Any]] = Field(default_factory=list)
 
 
+def _escape_md_cell(value: Any) -> str:
+    return " ".join(str(value).splitlines()).replace("|", "\\|")
+
+
 def build_governance_report(
     log_path: Path = Path("audit/governance_events.jsonl"),
 ) -> GovernanceMetricsReport:
-    """Aggregate real governance KPIs and verify hash-chain integrity."""
-    chain_ok, _count, chain_msg = verify_audit_chain(log_path)
+    """Aggregate real governance KPIs and verify hash-chain integrity in a single file pass."""
     if not log_path.is_file():
         return GovernanceMetricsReport(
             log_path=str(log_path),
-            chain_valid=chain_ok,
-            chain_message=chain_msg,
+            chain_valid=True,
+            chain_message="No audit log file present.",
         )
 
     datasets: set[str] = set()
@@ -48,13 +51,33 @@ def build_governance_report(
     output_failures = 0
     recent: list[dict[str, Any]] = []
 
-    for line in log_path.read_text(encoding="utf-8").splitlines():
+    expected_prev = GENESIS_HASH
+    chain_ok = True
+    chain_msg = ""
+    verified_count = 0
+
+    for idx, line in enumerate(log_path.read_text(encoding="utf-8").splitlines(), start=1):
         if not line.strip():
             continue
         try:
             evt: dict[str, Any] = json.loads(line)
-        except json.JSONDecodeError:
+        except json.JSONDecodeError as exc:
+            if chain_ok:
+                chain_ok = False
+                chain_msg = f"Corrupt JSON at line {idx}: {exc}"
             continue
+        if chain_ok:
+            if evt.get("prev_hash") != expected_prev:
+                chain_ok = False
+                chain_msg = f"Hash-chain break at line {idx} (prev_hash mismatch)."
+            else:
+                recomputed = _compute_entry_hash(evt)
+                if evt.get("entry_hash") != recomputed:
+                    chain_ok = False
+                    chain_msg = f"Tampered entry detected at line {idx} (entry_hash mismatch)."
+                else:
+                    expected_prev = recomputed
+                    verified_count += 1
         total += 1
         ds_id = str(evt.get("dataset_id", "") or "")
         if ds_id:
@@ -64,7 +87,11 @@ def build_governance_report(
             allowed += 1
         elif decision == "DENY":
             blocked += 1
-        if evt.get("masked_columns") or evt.get("tokenized_columns") or int(evt.get("masked_records", 0)) > 0:
+        if (
+            evt.get("masked_columns")
+            or evt.get("tokenized_columns")
+            or int(evt.get("masked_records", 0)) > 0
+        ):
             masked += 1
         if evt.get("event_type") == "security_violation" or evt.get("security_violation_type"):
             violations += 1
@@ -80,6 +107,9 @@ def build_governance_report(
             )
         if evt.get("output_validation_result") == "BLOCKED":
             output_failures += 1
+
+    if chain_ok:
+        chain_msg = f"Audit chain verified ({verified_count} entries)."
 
     return GovernanceMetricsReport(
         log_path=str(log_path),
@@ -112,12 +142,19 @@ def format_report_markdown(report: GovernanceMetricsReport) -> str:
         f"- **Output Validation Failures:** {report.output_validation_failures}",
     ]
     if report.recent_violations:
-        lines.extend(["", "## Recent Security Violations", ""])
-        lines.append("| Timestamp (UTC) | Violation | Severity | User | Dataset | Status |")
-        lines.append("| --- | --- | --- | --- | --- | --- |")
-        for v in report.recent_violations:
-            lines.append(
-                f"| {v['timestamp_utc']} | {v['violation_type']} | {v['severity']} | "
-                f"{v['user_id']} | {v['dataset_id']} | {v['resolution_status']} |"
-            )
+        lines.extend(
+            [
+                "",
+                "## Recent Security Violations",
+                "",
+                "| Timestamp (UTC) | Violation | Severity | User | Dataset | Status |",
+                "| --- | --- | --- | --- | --- | --- |",
+            ]
+        )
+        lines.extend(
+            f"| {_escape_md_cell(v['timestamp_utc'])} | {_escape_md_cell(v['violation_type'])} | "
+            f"{_escape_md_cell(v['severity'])} | {_escape_md_cell(v['user_id'])} | "
+            f"{_escape_md_cell(v['dataset_id'])} | {_escape_md_cell(v['resolution_status'])} |"
+            for v in report.recent_violations
+        )
     return "\n".join(lines) + "\n"

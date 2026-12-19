@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import polars as pl
@@ -27,8 +28,6 @@ def test_load_csv_semicolon_and_cp1252(tmp_path: Path) -> None:
 
 
 def test_load_csv_utf8_bom_and_decimal_profiler(tmp_path: Path) -> None:
-    from decimal import Decimal
-
     p = tmp_path / "bom.csv"
     p.write_bytes("\ufefforder_id,label\n1,alpha\n2,beta\n".encode())
     df_bom, meta = load_dataset(p)
@@ -103,7 +102,7 @@ def test_normalize_column_name() -> None:
 @given(st.lists(st.integers(min_value=-10_000, max_value=10_000), min_size=1, max_size=30))
 def test_hypothesis_infer_int_strings(vals: list[int]) -> None:
     samples = [str(v) for v in vals]
-    inferred, _ = infer_column_type("metric_count", pl.Utf8, samples)
+    inferred, _ = infer_column_type("metric_count", pl.Utf8(), samples)
     assert inferred == "int"
 
 
@@ -115,7 +114,9 @@ def test_hypothesis_infer_int_strings(vals: list[int]) -> None:
     )
 )
 def test_hypothesis_infer_decimal_polars(vals: list[float]) -> None:
-    inferred, _ = infer_column_type("amount", pl.Float64, [str(v) for v in vals], min(vals), max(vals))
+    inferred, _ = infer_column_type(
+        "amount", pl.Float64(), [str(v) for v in vals], min(vals), max(vals)
+    )
     assert inferred == "decimal"
 
 
@@ -123,6 +124,6 @@ def test_hypothesis_infer_decimal_polars(vals: list[float]) -> None:
 def test_hypothesis_infer_dates(offsets: list[int]) -> None:
     base = date(2020, 1, 1)
     samples = [(base + timedelta(days=d)).strftime("%Y-%m-%d") for d in offsets]
-    inferred, fmt = infer_column_type("order_date", pl.Utf8, samples)
+    inferred, fmt = infer_column_type("order_date", pl.Utf8(), samples)
     assert inferred == "date"
     assert fmt == "%Y-%m-%d"

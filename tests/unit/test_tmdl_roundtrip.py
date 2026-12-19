@@ -105,8 +105,12 @@ def test_tmdl_validator_catches_power_bi_format_errors(tmp_path: Path) -> None:
     defn = tmp_path / "Bad.SemanticModel" / "definition"
     tables = defn / "tables"
     tables.mkdir(parents=True)
-    (defn / "database.tmdl").write_text("database Retail Sales Model\n\tcompatibilityLevel: 1567\n", encoding="utf-8")
-    (defn / "model.tmdl").write_text("model Model\n\tculture: en-US\n\nref table Fact\nref table Dim\n", encoding="utf-8")
+    (defn / "database.tmdl").write_text(
+        "database Retail Sales Model\n\tcompatibilityLevel: 1567\n", encoding="utf-8"
+    )
+    (defn / "model.tmdl").write_text(
+        "model Model\n\tculture: en-US\n\nref table Fact\nref table Dim\n", encoding="utf-8"
+    )
     (defn / "expressions.tmdl").write_text('expression SourcePath = "a.csv"\n', encoding="utf-8")
     (tables / "Fact.tmdl").write_text(
         "table Fact\n\tcolumn A\n\t\tdataType: date\n\t\tisKey\n\tcolumn B\n\t\tdataType: int64\n\t\tisKey\n",

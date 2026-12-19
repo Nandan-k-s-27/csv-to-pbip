@@ -51,25 +51,25 @@ table _Measures
 		lineageTag: fedb807b-94ec-5381-92f9-a9fad36d5faf
 
 	/// Year-to-date Total Council District.
-	measure 'Total Council District YTD' = TOTALYTD([Total Council District], 'Dim Date'[Date])
+	measure 'Total Council District YTD' = IF(ISFILTERED('Dim Date'), TOTALYTD([Total Council District], 'Dim Date'[Date]), VAR _LatestDate = MAXX(FILTER(VALUES('Dim Date'[Date]), NOT(ISBLANK([Total Council District]))), 'Dim Date'[Date]) RETURN IF(ISBLANK(_LatestDate), BLANK(), CALCULATE(TOTALYTD([Total Council District], 'Dim Date'[Date]), 'Dim Date'[Date] <= _LatestDate)))
 		formatString: #,0
 		displayFolder: Time Intelligence
 		lineageTag: 22f0ab98-280b-5553-b2d3-f90b5e9d1777
 
 	/// Month-to-date Total Council District.
-	measure 'Total Council District MTD' = TOTALMTD([Total Council District], 'Dim Date'[Date])
+	measure 'Total Council District MTD' = IF(ISFILTERED('Dim Date'), TOTALMTD([Total Council District], 'Dim Date'[Date]), VAR _LatestDate = MAXX(FILTER(VALUES('Dim Date'[Date]), NOT(ISBLANK([Total Council District]))), 'Dim Date'[Date]) RETURN IF(ISBLANK(_LatestDate), BLANK(), CALCULATE(TOTALMTD([Total Council District], 'Dim Date'[Date]), 'Dim Date'[Date] <= _LatestDate)))
 		formatString: #,0
 		displayFolder: Time Intelligence
 		lineageTag: 0863b3fd-eb44-57d3-a865-b8b54613bf39
 
 	/// Prior year Total Council District.
-	measure 'Total Council District PY' = CALCULATE([Total Council District], SAMEPERIODLASTYEAR('Dim Date'[Date]))
+	measure 'Total Council District PY' = IF(ISFILTERED('Dim Date'), CALCULATE([Total Council District], SAMEPERIODLASTYEAR('Dim Date'[Date])), VAR _LatestDate = MAXX(FILTER(VALUES('Dim Date'[Date]), NOT(ISBLANK([Total Council District]))), 'Dim Date'[Date]) RETURN IF(ISBLANK(_LatestDate), BLANK(), CALCULATE([Total Council District], DATESBETWEEN('Dim Date'[Date], DATE(YEAR(_LatestDate) - 1, 1, 1), EDATE(_LatestDate, -12)))))
 		formatString: #,0
 		displayFolder: Time Intelligence
 		lineageTag: cff23f34-0e96-5913-8b08-d2cc957ee9cf
 
 	/// Year-over-year percentage change for Total Council District.
-	measure 'Total Council District YoY %' = VAR CurrentVal = [Total Council District] VAR PriorVal = CALCULATE([Total Council District], SAMEPERIODLASTYEAR('Dim Date'[Date])) RETURN DIVIDE(CurrentVal - PriorVal, PriorVal, BLANK())
+	measure 'Total Council District YoY %' = IF(ISFILTERED('Dim Date'), VAR CurrentVal = [Total Council District] VAR PriorVal = CALCULATE([Total Council District], SAMEPERIODLASTYEAR('Dim Date'[Date])) RETURN DIVIDE(CurrentVal - PriorVal, PriorVal, BLANK()), VAR _LatestDate = MAXX(FILTER(VALUES('Dim Date'[Date]), NOT(ISBLANK([Total Council District]))), 'Dim Date'[Date]) VAR CurrentVal = IF(ISBLANK(_LatestDate), BLANK(), CALCULATE([Total Council District], DATESBETWEEN('Dim Date'[Date], DATE(YEAR(_LatestDate), 1, 1), _LatestDate))) VAR PriorVal = IF(ISBLANK(_LatestDate), BLANK(), CALCULATE([Total Council District], DATESBETWEEN('Dim Date'[Date], DATE(YEAR(_LatestDate) - 1, 1, 1), EDATE(_LatestDate, -12)))) RETURN DIVIDE(CurrentVal - PriorVal, PriorVal, BLANK()))
 		formatString: 0.0%
 		displayFolder: Time Intelligence
 		lineageTag: 9002bc24-2b4f-546f-b084-c8cad1b69bcd

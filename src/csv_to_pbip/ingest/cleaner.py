@@ -34,17 +34,23 @@ def clean_dataframe(df: pl.DataFrame, profile: ProfileSpec) -> tuple[pl.DataFram
         "dropped_all_null_columns": [],
     }
 
-    # Build unique normalized column names
+    # Build unique normalized column names (collision-safe for inputs like ['foo', 'foo_1', 'foo'])
     seen: dict[str, int] = {}
+    used: set[str] = set()
     rename_map: dict[str, str] = {}
     for col in df.columns:
         base = normalize_column_name(col)
-        if base in seen:
-            seen[base] += 1
-            target = f"{base}_{seen[base]}"
+        if base in used:
+            counter = seen.get(base, 0) + 1
+            target = f"{base}_{counter}"
+            while target in used:
+                counter += 1
+                target = f"{base}_{counter}"
+            seen[base] = counter
         else:
-            seen[base] = 0
+            seen.setdefault(base, 0)
             target = base
+        used.add(target)
         rename_map[col] = target
         if target != col:
             log["renamed_columns"][col] = target
@@ -52,7 +58,11 @@ def clean_dataframe(df: pl.DataFrame, profile: ProfileSpec) -> tuple[pl.DataFram
     cleaned = df.rename(rename_map)
 
     # Drop 100%-null columns
-    all_null_cols = [c for c in cleaned.columns if cleaned.get_column(c).null_count() == cleaned.height and cleaned.height > 0]
+    all_null_cols = [
+        c
+        for c in cleaned.columns
+        if cleaned.get_column(c).null_count() == cleaned.height and cleaned.height > 0
+    ]
     if all_null_cols:
         cleaned = cleaned.drop(all_null_cols)
         log["dropped_all_null_columns"] = all_null_cols
@@ -74,12 +84,12 @@ def clean_dataframe(df: pl.DataFrame, profile: ProfileSpec) -> tuple[pl.DataFram
                 and col_prof.date_format is not None
             ):
                 if col_prof.inferred_type == "date":
-                    exprs.append(trimmed.str.to_date(col_prof.date_format, strict=False).alias(new_name))
+                    exprs.append(
+                        trimmed.str.to_date(col_prof.date_format, strict=False).alias(new_name)
+                    )
                 else:
                     polars_fmt = col_prof.date_format.replace(".%f", "%.f")
-                    exprs.append(
-                        trimmed.str.to_datetime(polars_fmt, strict=False).alias(new_name)
-                    )
+                    exprs.append(trimmed.str.to_datetime(polars_fmt, strict=False).alias(new_name))
                 log["parsed_date_columns"].append(new_name)
             elif col_prof is not None and col_prof.inferred_type == "bool":
                 low = trimmed.str.to_lowercase()
@@ -89,7 +99,6 @@ def clean_dataframe(df: pl.DataFrame, profile: ProfileSpec) -> tuple[pl.DataFram
                     .when(low.is_in(_FALSE_LITERALS))
                     .then(pl.lit(False))
                     .otherwise(pl.lit(None, dtype=pl.Boolean))
-                    .cast(pl.Boolean)
                     .alias(new_name)
                 )
             else:

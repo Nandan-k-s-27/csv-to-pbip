@@ -8,27 +8,33 @@ from pathlib import Path
 from typing import Any
 
 from csv_to_pbip.compilers.layout import PAGE_HEIGHT, PAGE_WIDTH, grid_to_pixels
+from csv_to_pbip.compilers.quoting import is_safe_path_segment, single_line
 from csv_to_pbip.compilers.theme import build_accessible_theme
 from csv_to_pbip.specs.report import FieldBinding, ReportSpec, VisualSpec
 
-SCHEMA_DEFINITION_PBIR = (
-    "https://developer.microsoft.com/json-schemas/fabric/item/report/definitionProperties/2.0.0/schema.json"
-)
-SCHEMA_VERSION = (
-    "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/versionMetadata/1.0.0/schema.json"
-)
-SCHEMA_REPORT = (
-    "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/report/3.3.0/schema.json"
-)
-SCHEMA_PAGES_META = (
-    "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/pagesMetadata/1.1.0/schema.json"
-)
-SCHEMA_PAGE = (
-    "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/page/2.1.0/schema.json"
-)
-SCHEMA_VISUAL = (
-    "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.13.0/schema.json"
-)
+_REPORT_VERSION_AT_IMPORT = {
+    "visual": "1.8.95",
+    "report": "2.0.95",
+    "page": "1.3.95",
+}
+
+
+def _safe_child_dir(parent: Path, segment: str, label: str) -> Path:
+    if not is_safe_path_segment(segment):
+        raise ValueError(f"Unsafe PBIR {label} id: {segment!r}")
+    parent_resolved = parent.resolve()
+    child = (parent / segment).resolve()
+    if child.parent != parent_resolved:
+        raise ValueError(f"PBIR {label} id escapes target directory: {segment!r}")
+    return child
+
+
+SCHEMA_DEFINITION_PBIR = "https://developer.microsoft.com/json-schemas/fabric/item/report/definitionProperties/2.0.0/schema.json"
+SCHEMA_VERSION = "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/versionMetadata/1.0.0/schema.json"
+SCHEMA_REPORT = "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/report/3.3.0/schema.json"
+SCHEMA_PAGES_META = "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/pagesMetadata/1.1.0/schema.json"
+SCHEMA_PAGE = "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/page/2.1.0/schema.json"
+SCHEMA_VISUAL = "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.13.0/schema.json"
 
 
 def _literal_expr(value: str) -> dict[str, Any]:
@@ -56,7 +62,9 @@ def _build_projection(binding: FieldBinding) -> dict[str, Any]:
 _SINGLE_BUCKET_VISUALS = frozenset({"card", "slicer", "tableEx"})
 _CATEGORY_ALIASES = frozenset({"category", "x", "x_axis", "xaxis", "axis", "location"})
 _Y_ALIASES = frozenset({"y", "y_axis", "yaxis", "value", "values", "size"})
-_VALUES_ALIASES = frozenset({"value", "values", "row", "rows", "column", "columns", "field", "fields"})
+_VALUES_ALIASES = frozenset(
+    {"value", "values", "row", "rows", "column", "columns", "field", "fields"}
+)
 
 
 def _normalize_role(visual_type: str, role: str) -> str:
@@ -83,8 +91,8 @@ def _build_visual_json(visual: VisualSpec, z_index: int, tab_order: int) -> dict
         bucket = query_state.setdefault(norm_role, {"projections": []})
         bucket["projections"].append(_build_projection(b))
 
-    escaped_title = " ".join(visual.title.splitlines()).replace("'", "''")
-    escaped_alt = " ".join((visual.alt_text or visual.title).splitlines()).replace("'", "''")
+    escaped_title = single_line(visual.title).replace("'", "''")
+    escaped_alt = single_line(visual.alt_text or visual.title).replace("'", "''")
 
     return {
         "$schema": SCHEMA_VISUAL,
@@ -221,20 +229,12 @@ def compile_pbir_report(
                 "themeCollection": {
                     "baseTheme": {
                         "name": "CY24SU10",
-                        "reportVersionAtImport": {
-                            "visual": "1.8.95",
-                            "report": "2.0.95",
-                            "page": "1.3.95",
-                        },
+                        "reportVersionAtImport": dict(_REPORT_VERSION_AT_IMPORT),
                         "type": "SharedResources",
                     },
                     "customTheme": {
                         "name": "AccessibleTheme.json",
-                        "reportVersionAtImport": {
-                            "visual": "1.8.95",
-                            "report": "2.0.95",
-                            "page": "1.3.95",
-                        },
+                        "reportVersionAtImport": dict(_REPORT_VERSION_AT_IMPORT),
                         "type": "RegisteredResources",
                     },
                 },
@@ -272,8 +272,12 @@ def compile_pbir_report(
     written.append(pages_meta_path)
 
     # Pages and visuals
+    seen_pages: set[str] = set()
     for page in report_spec.pages:
-        p_dir = pages_dir / page.id
+        if page.id in seen_pages:
+            raise ValueError(f"Duplicate PBIR page id: {page.id!r}")
+        seen_pages.add(page.id)
+        p_dir = _safe_child_dir(pages_dir, page.id, "page")
         v_root = p_dir / "visuals"
         v_root.mkdir(parents=True, exist_ok=True)
 
@@ -305,8 +309,12 @@ def compile_pbir_report(
         )
         written.append(p_json)
 
+        seen_visuals: set[str] = set()
         for idx, visual in enumerate(page.visuals):
-            v_dir = v_root / visual.id
+            if visual.id in seen_visuals:
+                raise ValueError(f"Duplicate PBIR visual id '{visual.id}' on page '{page.id}'")
+            seen_visuals.add(visual.id)
+            v_dir = _safe_child_dir(v_root, visual.id, "visual")
             v_dir.mkdir(parents=True, exist_ok=True)
             v_json = v_dir / "visual.json"
             v_json.write_text(

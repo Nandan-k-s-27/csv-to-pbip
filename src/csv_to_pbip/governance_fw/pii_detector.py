@@ -30,7 +30,7 @@ def detect_column_pii(
     """Inspect textual values inside a single structured column (not whole-file concatenation)."""
     analyzer = engine or PresidioEngine()
     non_null = series.drop_nulls().cast(pl.Utf8)
-    samples = [str(v).strip() for v in non_null.head(max_samples).to_list() if str(v).strip()]
+    samples = [v.strip() for v in non_null.head(max_samples).to_list() if v and v.strip()]
     if not samples:
         return ColumnPiiReport(
             column_name=column_name,
@@ -49,15 +49,12 @@ def detect_column_pii(
             seen_types = {d.entity_type for d in dets}
             for et in seen_types:
                 entity_counts[et] = entity_counts.get(et, 0) + 1
-            max_score = max(max_score, max(d.score for d in dets))
+            max_score = max(max_score, *(d.score for d in dets))
 
     hit_ratio = rows_with_hit / len(samples)
     # Any secret/card/gov-id match or >=10% email/phone/PII triggers column PII flag
     high_risk_types = {"API_KEY_OR_SECRET", "CREDIT_CARD", "US_SSN", "INDIA_PAN", "INDIA_AADHAAR"}
-    is_pii = bool(
-        any(et in high_risk_types for et in entity_counts)
-        or hit_ratio >= 0.10
-    )
+    is_pii = bool(any(et in high_risk_types for et in entity_counts) or hit_ratio >= 0.10)
     return ColumnPiiReport(
         column_name=column_name,
         is_pii=is_pii,

@@ -108,7 +108,9 @@ def test_malformed_spoofed_formula_and_script_detection(tmp_path: Path) -> None:
     messy = tmp_path / "messy.csv"
     messy.write_text(
         "city,city,,notes\n"
-        'Pune,Pune,1,"=CMD|'' /C calc''!A0"\n'
+        'Pune,Pune,1,"=CMD|'
+        " /C calc"
+        '!A0"\n'
         "Goa,Goa\n"
         'Surat,Surat,3,"<script>alert(1)</script>"\n',
         encoding="utf-8",

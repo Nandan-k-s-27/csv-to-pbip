@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Any
 
@@ -16,12 +17,24 @@ from csv_to_pbip.governance_fw.models import (
     PolicyDecision,
     Principal,
 )
+from csv_to_pbip.governance_fw.policy_config import GovernanceConfig
 from csv_to_pbip.governance_fw.policy_engine import PolicyEnforcementEngine
 from csv_to_pbip.governance_fw.presidio_engine import PresidioEngine
 from csv_to_pbip.sanitization.sanitization_pipeline import apply_sanitization
 from csv_to_pbip.sanitization.tokenization import TokenVault
 from csv_to_pbip.security.input_validator import validate_requested_columns
 from csv_to_pbip.security.tool_permissions import enforce_tool_permission
+
+
+def truncate_rows_to_byte_budget(
+    rows: list[dict[str, Any]],
+    max_bytes: int,
+) -> list[dict[str, Any]]:
+    """Truncate serialized JSON row list until it fits within max_bytes."""
+    result = rows
+    while result and len(json.dumps(result, default=str).encode("utf-8")) > max_bytes:
+        result = result[: max(1, len(result) // 2)] if len(result) > 1 else []
+    return result
 
 
 @dataclass
@@ -58,6 +71,11 @@ class ApprovedDataService:
         self._max_rows = max_rows_limit
         self._max_bytes = max_bytes_limit
         self._datasets: dict[str, _RegisteredDataset] = {}
+
+    @property
+    def policy_config(self) -> GovernanceConfig:
+        """Expose read-only governance config for companion query enforcement."""
+        return self._policy.config
 
     def register_dataset(
         self,
@@ -118,7 +136,7 @@ class ApprovedDataService:
         )
         return self._policy.evaluate(req, ds.classification)
 
-    def get_dataset_schema(
+    def _build_dataset_schema_internal(
         self,
         principal: Principal,
         dataset_id: str,
@@ -126,8 +144,6 @@ class ApprovedDataService:
         purpose: str = "analytics",
         session_id: str = "",
     ) -> dict[str, Any]:
-        """Return only approved/sanitizable column metadata (never raw values or file paths)."""
-        enforce_tool_permission(self._policy.config, principal, "get_dataset_schema")
         ds = self._get_dataset_checked(dataset_id, principal)
         all_cols = list(ds.classification.columns)
         decision = self._evaluate_columns(ds, principal, all_cols, purpose, session_id)
@@ -153,6 +169,7 @@ class ApprovedDataService:
                 blocked_columns=decision.blocked_columns,
                 policy_version=decision.policy_version,
                 authorization_decision="ALLOW" if decision.allowed else "DENY",
+                transmitted_to_model=principal.is_agent,
             )
         )
         return {
@@ -170,6 +187,20 @@ class ApprovedDataService:
             },
         }
 
+    def get_dataset_schema(
+        self,
+        principal: Principal,
+        dataset_id: str,
+        *,
+        purpose: str = "analytics",
+        session_id: str = "",
+    ) -> dict[str, Any]:
+        """Return only approved/sanitizable column metadata (never raw values or file paths)."""
+        enforce_tool_permission(self._policy.config, principal, "get_dataset_schema")
+        return self._build_dataset_schema_internal(
+            principal, dataset_id, purpose=purpose, session_id=session_id
+        )
+
     def get_approved_columns(
         self,
         principal: Principal,
@@ -180,7 +211,9 @@ class ApprovedDataService:
     ) -> list[str]:
         """Return list of columns permitted under ALLOW/MASK/TOKENIZE/HASH/REDACT."""
         enforce_tool_permission(self._policy.config, principal, "get_approved_columns")
-        schema = self.get_dataset_schema(principal, dataset_id, purpose=purpose, session_id=session_id)
+        schema = self._build_dataset_schema_internal(
+            principal, dataset_id, purpose=purpose, session_id=session_id
+        )
         return sorted(schema["columns"])
 
     def get_sanitized_data(
@@ -247,12 +280,7 @@ class ApprovedDataService:
             vault=self._vault,
             presidio=self._presidio,
         )
-        rows = sanitized_df.to_dicts()
-        # Enforce serialized byte budget
-        import json
-
-        while rows and len(json.dumps(rows, default=str).encode("utf-8")) > self._max_bytes:
-            rows = rows[: max(1, len(rows) // 2)] if len(rows) > 1 else []
+        rows = truncate_rows_to_byte_budget(sanitized_df.to_dicts(), self._max_bytes)
 
         self._audit.log(
             AuditEvent(
@@ -290,7 +318,12 @@ class ApprovedDataService:
         """Compute count/sum/avg strictly on authorized numeric ALLOW columns."""
         enforce_tool_permission(self._policy.config, principal, "get_aggregated_metrics")
         ds = self._get_dataset_checked(dataset_id, principal)
-        req_cols = [metric_column] + ([group_by_column] if group_by_column else [])
+        try:
+            req_cols = validate_requested_columns(
+                [metric_column] + ([group_by_column] if group_by_column else [])
+            )
+        except ValueError as exc:
+            raise PermissionError(str(exc)) from exc
         decision = self._evaluate_columns(ds, principal, req_cols, purpose, session_id)
         if metric_column not in decision.approved_columns or (
             group_by_column and group_by_column not in decision.approved_columns
@@ -374,4 +407,9 @@ class ApprovedDataService:
             vault=self._vault,
             presidio=self._presidio,
         )
-        return sanitized_df, {"approved_data": set(sanitized_df.columns)}, decision, ds.source_sha256
+        return (
+            sanitized_df,
+            {"approved_data": set(sanitized_df.columns)},
+            decision,
+            ds.source_sha256,
+        )

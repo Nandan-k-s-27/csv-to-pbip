@@ -43,11 +43,11 @@ class PolicyEnforcementEngine:
         if col_cls is None:
             # Missing classification fails closed to BLOCK
             return "BLOCK"
+        if col_cls.classification in self.config.classification_defaults:
+            return self.config.classification_defaults[col_cls.classification]
         if tenant_ov is not None and tenant_ov.default_action is not None:
             return tenant_ov.default_action
-        return self.config.classification_defaults.get(
-            col_cls.classification, self.config.default_action
-        )
+        return self.config.default_action
 
     def evaluate(
         self,
@@ -92,7 +92,7 @@ class PolicyEnforcementEngine:
             blocked: list[str] = []
             col_decisions: dict[str, ColumnPolicyDecision] = {}
 
-            for col in request.requested_columns:
+            for col in dict.fromkeys(request.requested_columns):
                 col_class = classification_report.columns.get(col)
                 if col_class is None:
                     blocked.append(col)
@@ -105,7 +105,9 @@ class PolicyEnforcementEngine:
                     )
                     continue
 
-                action = self._resolve_action(col, classification_report, request.principal.tenant_id)
+                action = self._resolve_action(
+                    col, classification_report, request.principal.tenant_id
+                )
                 if action == "BLOCK":
                     blocked.append(col)
                     col_decisions[col] = ColumnPolicyDecision(
@@ -166,13 +168,25 @@ class PolicyEnforcementEngine:
                 column_decisions=col_decisions,
             )
         except Exception as exc:
-            # Fail closed on any policy evaluation exception (never touch broken config properties)
-            safe_ver = self.config.policy_version if self.config is not None else "unavailable"
-            safe_hash = self.config.policy_hash if self.config is not None else "unavailable"
+            # Fail closed on any policy evaluation exception without trusting broken config props
+            try:
+                raw_ver = (
+                    getattr(self.config, "policy_version", None)
+                    if self.config is not None
+                    else None
+                )
+                safe_ver = raw_ver if isinstance(raw_ver, str) else "unavailable"
+            except Exception:
+                safe_ver = "unavailable"
+            try:
+                raw_hash = self.config.policy_hash if self.config is not None else None
+                safe_hash = raw_hash if isinstance(raw_hash, str) else "unavailable"
+            except Exception:
+                safe_hash = "unavailable"
             return PolicyDecision(
                 allowed=False,
                 policy_version=safe_ver,
                 policy_hash=safe_hash,
                 reason=f"Policy evaluation failed closed ({type(exc).__name__}).",
-                blocked_columns=list(request.requested_columns),
+                blocked_columns=list(dict.fromkeys(request.requested_columns)),
             )

@@ -19,63 +19,87 @@ from csv_to_pbip.governance_fw.presidio_engine import PresidioEngine
 
 _NAME_RULES: list[tuple[re.Pattern[str], DataClassification, SensitiveDomain, str, float]] = [
     (
-        re.compile(r"(?:^|_)(password|passwd|secret|secret_key|api_key|access_token|private_key|credential|jwt)(?:$|_)", re.I),
+        re.compile(
+            r"(?:^|_)(password|passwd|secret|secret_key|api_key|access_token|private_key|credential|jwt)(?:$|_)",
+            re.IGNORECASE,
+        ),
         "HIGHLY_SENSITIVE",
         "technical",
         "technical_secret",
         0.98,
     ),
     (
-        re.compile(r"(?:^|_)(aadhaar|aadhar|ssn|social_security|passport|passport_number|pan|pan_card|tax_id|tin|ein|national_id|credit_card|card_number|cvv|bank_account|iban|swift|ifsc|routing_number)(?:$|_)", re.I),
+        re.compile(
+            r"(?:^|_)(aadhaar|aadhar|ssn|social_security|passport|passport_number|pan|pan_card|tax_id|tin|ein|national_id|credit_card|card_number|cvv|bank_account|iban|swift|ifsc|routing_number)(?:$|_)",
+            re.IGNORECASE,
+        ),
         "HIGHLY_SENSITIVE",
         "identity",
         "gov_or_financial_id",
         0.96,
     ),
     (
-        re.compile(r"(?:^|_)(e?mail|email_address|client_email|customer_email|phone|phone_number|mobile|tel|telephone|whatsapp|home_address|street_address|mailing_address|billing_address|shipping_address|address|dob|date_of_birth|birth_date|mrn|medical_record)(?:$|_)", re.I),
+        re.compile(
+            r"(?:^|_)(e?mail|email_address|client_email|customer_email|phone|phone_number|mobile|tel|telephone|whatsapp|home_address|street_address|mailing_address|billing_address|shipping_address|address|dob|date_of_birth|birth_date|mrn|medical_record)(?:$|_)",
+            re.IGNORECASE,
+        ),
         "RESTRICTED",
         "identity",
         "direct_pii",
         0.94,
     ),
     (
-        re.compile(r"(?:^|_)(first_name|last_name|full_name|customer_name|client_name|employee_name|patient_name|person_name|contact_name|holder_name|beneficiary|nominee|user_name|username)(?:$|_)", re.I),
+        re.compile(
+            r"(?:^|_)(first_name|last_name|full_name|customer_name|client_name|employee_name|patient_name|person_name|contact_name|holder_name|beneficiary|nominee|user_name|username)(?:$|_)",
+            re.IGNORECASE,
+        ),
         "RESTRICTED",
         "identity",
         "person_name",
         0.90,
     ),
     (
-        re.compile(r"(?:^|_)(salary|compensation|payroll|wage|bonus|payment|transaction|account_balance)(?:$|_)", re.I),
+        re.compile(
+            r"(?:^|_)(salary|compensation|payroll|wage|bonus|payment|transaction|account_balance)(?:$|_)",
+            re.IGNORECASE,
+        ),
         "CONFIDENTIAL",
         "financial",
         "financial_sensitive",
         0.88,
     ),
     (
-        re.compile(r"(?:^|_)(customer_id|client_id|employee_id|policy_number|user_id|patient_id|account_id|contract_id|agreement|supplier)(?:$|_)", re.I),
+        re.compile(
+            r"(?:^|_)(customer_id|client_id|employee_id|policy_number|user_id|patient_id|account_id|contract_id|agreement|supplier)(?:$|_)",
+            re.IGNORECASE,
+        ),
         "CONFIDENTIAL",
         "business",
         "business_identifier",
         0.84,
     ),
     (
-        re.compile(r"(?:^|_)(revenue|premium|gross_premium|new_premium|sales|cost|profit|margin|price|amount)(?:$|_)", re.I),
+        re.compile(
+            r"(?:^|_)(revenue|premium|gross_premium|new_premium|sales|cost|profit|margin|price|amount)(?:$|_)",
+            re.IGNORECASE,
+        ),
         "INTERNAL",
         "financial",
         "financial_metric",
         0.82,
     ),
     (
-        re.compile(r"(?:^|_)(ip_address|ipv4|ipv6|mac_address|device_id)(?:$|_)", re.I),
+        re.compile(r"(?:^|_)(ip_address|ipv4|ipv6|mac_address|device_id)(?:$|_)", re.IGNORECASE),
         "RESTRICTED",
         "technical",
         "network_identifier",
         0.88,
     ),
     (
-        re.compile(r"(?:^|_)(city|region|branch|country|state|category|product|department|status|quarter|year|month|date|order_date|purchase_date)(?:$|_)", re.I),
+        re.compile(
+            r"(?:^|_)(city|region|branch|country|state|category|product|department|status|quarter|year|month|date|order_date|purchase_date)(?:$|_)",
+            re.IGNORECASE,
+        ),
         "INTERNAL",
         "business",
         "business_dimension",
@@ -116,7 +140,11 @@ def classify_dataset(
     """Classify every column using name, dtype, regex, Presidio, stats, and client YAML rules."""
     analyzer = engine or PresidioEngine()
     cfg = config or GovernanceConfig()
-    tenant_cols = cfg.tenant_overrides[tenant_id].column_policies if (tenant_id and tenant_id in cfg.tenant_overrides) else {}
+    tenant_cols = (
+        cfg.tenant_overrides[tenant_id].column_policies
+        if (tenant_id and tenant_id in cfg.tenant_overrides)
+        else {}
+    )
 
     col_results: dict[str, ColumnClassification] = {}
     sensitive_cols: list[str] = []
@@ -187,7 +215,12 @@ def classify_dataset(
 
         # Unknown/unclassified text columns stay conservative (never silently PUBLIC)
         needs_review = confidence < uncertainty_threshold and explicit_action is None
-        if not matched_name and not pii_report.entity_counts and explicit_action is None and series.dtype == pl.Utf8:
+        if (
+            not matched_name
+            and not pii_report.entity_counts
+            and explicit_action is None
+            and series.dtype == pl.Utf8
+        ):
             classification = _raise_class(classification, "CONFIDENTIAL")
             signals.append("conservative_default:unclassified_text")
             needs_review = True

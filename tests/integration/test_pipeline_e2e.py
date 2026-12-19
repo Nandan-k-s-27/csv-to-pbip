@@ -88,7 +88,9 @@ def test_pipeline_accumulates_telemetry_across_retries(tmp_path: Path) -> None:
                 raw = user_prompt.split("PROFILE_JSON:\n", 1)[1].strip()
                 content = build_deterministic_analysis_json(ProfileSpec.model_validate_json(raw))
             elif agent_name == "model":
-                a_raw = user_prompt.split("ANALYSIS_JSON:\n", 1)[1].split("\n\nPROFILE_JSON:\n", 1)[0]
+                a_raw = user_prompt.split("ANALYSIS_JSON:\n", 1)[1].split("\n\nPROFILE_JSON:\n", 1)[
+                    0
+                ]
                 p_raw = user_prompt.split("\n\nPROFILE_JSON:\n", 1)[1]
                 content = build_deterministic_model_json(
                     AnalysisSpec.model_validate_json(a_raw.strip()),
@@ -119,7 +121,9 @@ def test_pipeline_accumulates_telemetry_across_retries(tmp_path: Path) -> None:
                     content = build_deterministic_measures_json(analysis, model)
             else:
                 a_raw = user_prompt.split("ANALYSIS_JSON:\n", 1)[1].split("\n\nMODEL_JSON:\n", 1)[0]
-                m_raw = user_prompt.split("\n\nMODEL_JSON:\n", 1)[1].split("\n\nMEASURES_JSON:\n", 1)[0]
+                m_raw = user_prompt.split("\n\nMODEL_JSON:\n", 1)[1].split(
+                    "\n\nMEASURES_JSON:\n", 1
+                )[0]
                 ms_raw = user_prompt.split("\n\nMEASURES_JSON:\n", 1)[1]
                 content = build_deterministic_report_json(
                     AnalysisSpec.model_validate_json(a_raw.strip()),

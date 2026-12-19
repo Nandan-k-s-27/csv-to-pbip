@@ -16,39 +16,51 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from csv_to_pbip.governance import passes_luhn
+from csv_to_pbip.security.patterns import (
+    BANK_ACCOUNT_VALUE_RE,
+    CREDIT_CARD_VALUE_RE,
+    EMAIL_VALUE_RE,
+    INDIA_AADHAAR_VALUE_RE,
+    INDIA_PAN_VALUE_RE,
+    IPV4_VALUE_RE,
+    PASSPORT_VALUE_RE,
+    PHONE_VALUE_RE,
+    SECRET_VALUE_RE,
+    US_SSN_VALUE_RE,
+    passes_luhn,
+)
 
 CUSTOM_PATTERNS: list[tuple[str, re.Pattern[str], float, tuple[str, ...]]] = [
-    ("EMAIL_ADDRESS", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), 0.9, ("email", "mail")),
-    ("US_SSN", re.compile(r"\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b"), 0.9, ("ssn", "social security")),
-    ("INDIA_PAN", re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b"), 0.85, ("pan", "tax", "income")),
-    ("INDIA_AADHAAR", re.compile(r"\b[2-9]\d{3}[\s-]\d{4}[\s-]\d{4}\b"), 0.85, ("aadhaar", "aadhar", "uid")),
-    (
-        "PHONE_NUMBER",
-        re.compile(
-            r"(?<!\d)(?:\+\d{1,3}[-.\s](?:\(?\d{2,4}\)?[-.\s]\d{3,4}[-.\s]\d{3,4}|\d{4,5}[-.\s]\d{4,5})|\(\d{3}\)[-.\s]?\d{3}[-.\s]\d{4}|\d{3}-\d{3}-\d{4}|[6-9]\d{4}[-.\s]\d{5}|[6-9]\d{9})(?!\d)"
-        ),
-        0.75,
-        ("phone", "mobile", "tel", "contact", "call"),
-    ),
-    ("PASSPORT_NUMBER", re.compile(r"\b[A-PR-WY][1-9]\d\s?\d{4}[1-9]\b"), 0.65, ("passport",)),
-    ("IP_ADDRESS", re.compile(r"\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b"), 0.8, ("ip", "host", "client_ip")),
-    (
-        "API_KEY_OR_SECRET",
-        re.compile(
-            r"\b(?:AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b"
-        ),
-        0.95,
-        ("key", "token", "secret", "password", "auth"),
-    ),
-    ("CREDIT_CARD", re.compile(r"(?<![A-Za-z0-9_-])(?:\d[ -]?){13,19}(?![A-Za-z0-9_-])"), 0.9, ("card", "credit", "cc", "visa", "mastercard")),
+    ("EMAIL_ADDRESS", EMAIL_VALUE_RE, 0.9, ("email", "mail")),
+    ("US_SSN", US_SSN_VALUE_RE, 0.9, ("ssn", "social security")),
+    ("INDIA_PAN", INDIA_PAN_VALUE_RE, 0.85, ("pan", "tax", "income")),
+    ("INDIA_AADHAAR", INDIA_AADHAAR_VALUE_RE, 0.85, ("aadhaar", "aadhar", "uid")),
+    ("PHONE_NUMBER", PHONE_VALUE_RE, 0.75, ("phone", "mobile", "tel", "contact", "call")),
+    ("PASSPORT_NUMBER", PASSPORT_VALUE_RE, 0.65, ("passport",)),
+    ("IP_ADDRESS", IPV4_VALUE_RE, 0.8, ("ip", "host", "client_ip")),
+    ("API_KEY_OR_SECRET", SECRET_VALUE_RE, 0.95, ("key", "token", "secret", "password", "auth")),
+    ("CREDIT_CARD", CREDIT_CARD_VALUE_RE, 0.9, ("card", "credit", "cc", "visa", "mastercard")),
     (
         "BANK_ACCOUNT",
-        re.compile(r"(?<!\d)\d{9,18}(?!\d)"),
+        BANK_ACCOUNT_VALUE_RE,
         0.55,
         ("bank", "account", "acct", "iban", "ifsc", "routing"),
     ),
 ]
+
+
+def _has_context_token(ctx_low: str, ctx_words: tuple[str, ...]) -> bool:
+    if not ctx_low:
+        return False
+    tokens = set(re.findall(r"[a-z0-9]+", ctx_low))
+    normalized = ctx_low.replace("_", " ")
+    for word in ctx_words:
+        if " " in word:
+            if word in normalized:
+                return True
+        elif word in tokens:
+            return True
+    return False
 
 
 class EntityDetection(BaseModel):
@@ -84,7 +96,6 @@ class PresidioEngine:
         self.language = language
         self.score_threshold = score_threshold
         self._analyzer: Any = None
-        self._anonymizer: Any = None
         self.presidio_available = False
         self.init_error: str | None = None
         self.registered_custom: list[str] = []
@@ -95,29 +106,29 @@ class PresidioEngine:
     def _try_init_presidio(self) -> None:
         try:
             analyzer_mod = importlib.import_module("presidio_analyzer")
-            anonymizer_mod = importlib.import_module("presidio_anonymizer")
             analyzer_cls = analyzer_mod.AnalyzerEngine
             pattern_cls = analyzer_mod.Pattern
             recognizer_cls = analyzer_mod.PatternRecognizer
-            anonymizer_cls = anonymizer_mod.AnonymizerEngine
 
             analyzer = analyzer_cls()
             for entity_type, compiled, score, context in CUSTOM_PATTERNS:
                 if entity_type in ("INDIA_PAN", "INDIA_AADHAAR", "API_KEY_OR_SECRET"):
                     rec = recognizer_cls(
                         supported_entity=entity_type,
-                        patterns=[pattern_cls(name=f"{entity_type}_pat", regex=compiled.pattern, score=score)],
+                        patterns=[
+                            pattern_cls(
+                                name=f"{entity_type}_pat", regex=compiled.pattern, score=score
+                            )
+                        ],
                         context=list(context),
                     )
                     analyzer.registry.add_recognizer(rec)
                     self.registered_custom.append(entity_type)
 
             self._analyzer = analyzer
-            self._anonymizer = anonymizer_cls()
             self.presidio_available = True
-        except Exception as exc:
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
             self._analyzer = None
-            self._anonymizer = None
             self.presidio_available = False
             self.init_error = f"{type(exc).__name__}: Presidio unavailable; using deterministic builtin recognizers."
 
@@ -163,7 +174,7 @@ class PresidioEngine:
 
         ctx_low = column_context.lower()
         for entity_type, pattern, base_score, ctx_words in CUSTOM_PATTERNS:
-            has_context = any(w in ctx_low for w in ctx_words)
+            has_context = _has_context_token(ctx_low, ctx_words)
             for match in pattern.finditer(text):
                 raw = match.group(0)
                 if entity_type == "CREDIT_CARD":
