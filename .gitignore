@@ -31,5 +31,6 @@ input/star_schema/*
 !input/star_schema/.gitkeep
 
 # Generated outputs (single active dashboard folder, replaced on each run)
-output/
+/output/
+/audit/
 evals/results/*.tmp

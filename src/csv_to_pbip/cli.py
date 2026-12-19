@@ -9,17 +9,30 @@ from typing import Annotated
 import typer
 
 from csv_to_pbip import __version__
+from csv_to_pbip.audit import AccessLogger, build_governance_report, format_report_markdown
 from csv_to_pbip.governance import (
     GovernanceMode,
     build_governance_policy,
     redact_profile_for_llm,
 )
+from csv_to_pbip.governance_fw import (
+    AccessRequest,
+    PolicyEnforcementEngine,
+    PresidioEngine,
+    Principal,
+    classify_dataset,
+    load_governance_config,
+    load_security_config,
+)
 from csv_to_pbip.ingest import load_dataset, profile_dataframe
+from csv_to_pbip.ingestion import open_governed_source
 from csv_to_pbip.pipeline import (
     DEFAULT_OUTPUT_DIR,
     resolve_default_input_path,
     run_pipeline,
 )
+from csv_to_pbip.profiling import profile_batches
+from csv_to_pbip.security import scan_dataframe_for_injection
 from csv_to_pbip.validators import validate_pbip_project
 
 app = typer.Typer(
@@ -159,6 +172,132 @@ def generate(
         f"measures={manifest.validation.measures_checked}, "
         f"passed={manifest.validation.passed})"
     )
+
+
+@app.command()
+def govern(
+    file: Annotated[Path, typer.Argument(help="Path to CSV, TSV, or Parquet file to govern.")],
+    tenant: Annotated[str, typer.Option("--tenant", help="Tenant identifier.")] = "default",
+    user: Annotated[str, typer.Option("--user", help="Requesting user or agent ID.")] = "cli_user",
+    role: Annotated[str, typer.Option("--role", help="RBAC role name.")] = "analyst",
+    purpose: Annotated[str, typer.Option("--purpose", help="ABAC access purpose.")] = "analytics",
+    log: Annotated[
+        Path, typer.Option("--log", help="Path to hash-chained JSONL audit log.")
+    ] = Path("audit/governance_events.jsonl"),
+) -> None:
+    """Run ingestion, safe profiling, classification, PII scan, and policy evaluation."""
+    import json
+
+    import polars as pl
+
+    gov_cfg = load_governance_config()
+    sec_cfg = load_security_config()
+    ing_cfg = sec_cfg.ingestion
+    handle = open_governed_source(
+        file,
+        tenant_id=tenant,
+        chunk_rows=int(ing_cfg.get("csv_chunk_rows", 10_000)),
+        max_scan_rows=int(ing_cfg.get("max_scan_rows", 200_000)),
+        max_file_size_mb=float(ing_cfg.get("max_file_size_mb", 500.0)),
+    )
+    chunks = list(handle.iter_batches())
+    prof = profile_batches(
+        chunks,
+        dataset_id=handle.integrity.dataset_id,
+        file_format=handle.format_info.detected_format,
+        scan_complete=handle.scan_complete,
+        malformed_rows=handle.malformed_rows,
+        formula_cells_detected=handle.formula_cells_detected,
+        script_cells_detected=handle.script_cells_detected,
+    )
+    combined = pl.concat(chunks, how="vertical_relaxed") if chunks else pl.DataFrame()
+    presidio_cfg = sec_cfg.presidio
+    presidio = PresidioEngine(
+        enabled_if_installed=bool(presidio_cfg.get("enabled_if_installed", True)),
+        language=str(presidio_cfg.get("language", "en")),
+        score_threshold=float(presidio_cfg.get("score_threshold", 0.5)),
+    )
+    cls_report = classify_dataset(
+        combined,
+        dataset_id=handle.integrity.dataset_id,
+        config=gov_cfg,
+        engine=presidio,
+        scan_complete=handle.scan_complete,
+        tenant_id=tenant,
+    )
+    inj_report = scan_dataframe_for_injection(combined, metadata=handle.parquet_metadata)
+    engine = PolicyEnforcementEngine(gov_cfg)
+    principal = Principal(
+        user_id=user,
+        role=role,
+        tenant_id=tenant,
+        dataset_grants=frozenset({handle.integrity.dataset_id}),
+    )
+    decision = engine.evaluate(
+        AccessRequest(
+            principal=principal,
+            dataset_id=handle.integrity.dataset_id,
+            dataset_tenant_id=tenant,
+            dataset_owner_id=user,
+            requested_columns=list(cls_report.columns),
+            purpose=purpose,
+        ),
+        cls_report,
+    )
+    from csv_to_pbip.audit import AuditEvent
+
+    AccessLogger(log).log(
+        AuditEvent(
+            event_type="govern_scan",
+            user_id=user,
+            tenant_id=tenant,
+            dataset_id=handle.integrity.dataset_id,
+            source_file_hash=handle.integrity.sha256,
+            requested_columns=list(cls_report.columns),
+            approved_columns=decision.approved_columns,
+            masked_columns=decision.masked_columns,
+            tokenized_columns=decision.tokenized_columns,
+            blocked_columns=decision.blocked_columns,
+            policy_version=decision.policy_version,
+            authorization_decision="ALLOW" if decision.allowed else "DENY",
+            processed_records=prof.row_count,
+            transmitted_to_model=False,
+        )
+    )
+    typer.echo(
+        json.dumps(
+            {
+                "dataset_id": handle.integrity.dataset_id,
+                "sha256": handle.integrity.sha256,
+                "scan_status": prof.scan_status,
+                "presidio_status": presidio.status().model_dump(),
+                "profile": prof.model_dump(),
+                "classification": cls_report.model_dump(),
+                "prompt_injection_scan": inj_report.model_dump(),
+                "policy_decision": decision.model_dump(),
+            },
+            indent=2,
+        )
+    )
+
+
+@app.command()
+def audit(
+    log: Annotated[
+        Path, typer.Option("--log", help="Path to tamper-evident JSONL audit log.")
+    ] = Path("audit/governance_events.jsonl"),
+    fmt: Annotated[
+        str, typer.Option("--format", help="Output format: json or markdown.")
+    ] = "markdown",
+) -> None:
+    """Display real governance metrics and verify SHA-256 hash-chain integrity."""
+    report = build_governance_report(log)
+    if fmt.lower() == "json":
+        typer.echo(report.model_dump_json(indent=2))
+    else:
+        typer.echo(format_report_markdown(report))
+    if not report.chain_valid:
+        raise typer.Exit(code=1)
 
 
 if __name__ == "__main__":

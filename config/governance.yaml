@@ -1,0 +1,129 @@
+# Versioned AI Data Governance Policy Configuration
+policy_version: "1.0.0"
+
+# Default action for any column not explicitly authorized (Zero-Trust: default deny)
+default_action: "BLOCK"
+
+# Explicit client column policy overrides (case-insensitive column name match)
+column_policies:
+  customer_name: "BLOCK"
+  client_name: "BLOCK"
+  employee_name: "BLOCK"
+  patient_name: "BLOCK"
+  email: "BLOCK"
+  client_email: "BLOCK"
+  customer_email: "BLOCK"
+  phone: "BLOCK"
+  phone_number: "BLOCK"
+  mobile: "BLOCK"
+  aadhaar: "BLOCK"
+  aadhaar_number: "BLOCK"
+  pan: "BLOCK"
+  pan_card: "BLOCK"
+  passport: "BLOCK"
+  passport_number: "BLOCK"
+  ssn: "BLOCK"
+  credit_card: "BLOCK"
+  card_number: "BLOCK"
+  bank_account: "BLOCK"
+  password: "BLOCK"
+  api_key: "BLOCK"
+  access_token: "BLOCK"
+  secret_key: "BLOCK"
+  customer_id: "TOKENIZE"
+  client_id: "TOKENIZE"
+  policy_number: "TOKENIZE"
+  employee_id: "TOKENIZE"
+  city: "ALLOW"
+  region: "ALLOW"
+  branch: "ALLOW"
+  country: "ALLOW"
+  product: "ALLOW"
+  category: "ALLOW"
+  status: "ALLOW"
+  revenue: "ALLOW"
+  premium: "ALLOW"
+  gross_premium: "ALLOW"
+  purchase_date: "ALLOW"
+  order_date: "ALLOW"
+
+# Automatic action by classification level when no explicit column override exists
+classification_defaults:
+  PUBLIC: "ALLOW"
+  INTERNAL: "ALLOW"
+  CONFIDENTIAL: "MASK"
+  RESTRICTED: "BLOCK"
+  HIGHLY_SENSITIVE: "BLOCK"
+
+# Role-Based Access Control (RBAC)
+roles:
+  admin:
+    allowed_actions: ["ALLOW", "MASK", "TOKENIZE", "HASH", "REDACT"]
+    max_classification: "CONFIDENTIAL"
+    can_view_audit: true
+    can_manage_policy: true
+    allowed_tools:
+      - "get_dataset_schema"
+      - "get_approved_columns"
+      - "get_sanitized_data"
+      - "get_aggregated_metrics"
+      - "execute_approved_query"
+  data_steward:
+    allowed_actions: ["ALLOW", "MASK", "TOKENIZE", "HASH", "REDACT"]
+    max_classification: "CONFIDENTIAL"
+    can_view_audit: true
+    can_manage_policy: false
+    allowed_tools:
+      - "get_dataset_schema"
+      - "get_approved_columns"
+      - "get_sanitized_data"
+      - "get_aggregated_metrics"
+      - "execute_approved_query"
+  analyst:
+    allowed_actions: ["ALLOW", "MASK", "TOKENIZE", "HASH"]
+    max_classification: "INTERNAL"
+    can_view_audit: false
+    can_manage_policy: false
+    allowed_tools:
+      - "get_dataset_schema"
+      - "get_approved_columns"
+      - "get_sanitized_data"
+      - "get_aggregated_metrics"
+      - "execute_approved_query"
+  ai_agent:
+    allowed_actions: ["ALLOW", "MASK", "TOKENIZE", "HASH"]
+    max_classification: "INTERNAL"
+    can_view_audit: false
+    can_manage_policy: false
+    allowed_tools:
+      - "get_dataset_schema"
+      - "get_approved_columns"
+      - "get_sanitized_data"
+      - "get_aggregated_metrics"
+      - "execute_approved_query"
+  viewer:
+    allowed_actions: ["ALLOW"]
+    max_classification: "PUBLIC"
+    can_view_audit: false
+    can_manage_policy: false
+    allowed_tools:
+      - "get_dataset_schema"
+      - "get_approved_columns"
+      - "get_aggregated_metrics"
+
+# Attribute-Based Access Control (ABAC) constraints
+abac:
+  require_tenant_match: true
+  allowed_purposes:
+    - "analytics"
+    - "reporting"
+    - "dashboard_generation"
+    - "data_quality"
+    - "audit"
+  require_dataset_owner_or_grant: true
+  allow_reversible_masking: false
+  deny_on_uncertain_classification: true
+  uncertainty_threshold: 0.7
+
+# Optional client-specific overrides keyed by tenant_id
+tenant_overrides: {}

@@ -1,0 +1,58 @@
+# Security, Presidio, SQL, Scanning, and Provider Governance Configuration
+security_version: "1.0.0"
+
+ingestion:
+  max_file_size_mb: 500
+  csv_chunk_rows: 10000
+  parquet_batch_rows: 10000
+  max_scan_rows: 200000
+  allowed_extensions: [".csv", ".tsv", ".parquet"]
+  block_formula_injection: true
+  quarantine_embedded_scripts: true
+
+presidio:
+  enabled_if_installed: true
+  language: "en"
+  score_threshold: 0.5
+  fallback_engine: "deterministic_builtin"
+
+query_security:
+  max_result_rows: 500
+  max_result_bytes: 524288
+  execution_timeout_seconds: 5.0
+  allow_select_star: false
+  allow_system_catalogs: false
+  enforce_tenant_filter: true
+  read_only_mode: true
+  blocked_table_functions:
+    - "read_csv"
+    - "read_csv_auto"
+    - "read_parquet"
+    - "read_json"
+    - "read_json_auto"
+    - "read_ndjson"
+    - "glob"
+    - "parquet_scan"
+    - "csv_scan"
+    - "sqlite_scan"
+    - "postgres_scan"
+    - "http_get"
+
+output_security:
+  block_on_pii: true
+  block_on_secrets: true
+  block_on_unapproved_tokens: false
+  block_cross_tenant_markers: true
+
+audit:
+  log_path: "audit/governance_events.jsonl"
+  retention_days: 365
+  hash_chain_enabled: true
+  never_log_raw_pii: true
+
+provider_privacy:
+  provider: "google_gemini"
+  zero_data_retention_required: true
+  training_opt_out_required: true
+  processing_region: "configurable"
+  note: "Verify your vendor DPA and enterprise tier terms before sending even metadata."

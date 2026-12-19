@@ -23,11 +23,13 @@ from csv_to_pbip.agents import (
 )
 from csv_to_pbip.agents.dax_agent import normalize_measure_columns
 from csv_to_pbip.agents.model_agent import normalize_model_spec
+from csv_to_pbip.audit import AccessLogger, AuditEvent, log_security_violation
 from csv_to_pbip.compilers import compile_pbir_report, compile_semantic_model, write_pbip_file
 from csv_to_pbip.dax_patterns import compile_measure_set
 from csv_to_pbip.governance import (
     GovernanceAuditReport,
     GovernanceMode,
+    GovernanceViolationError,
     GovernedLLMClient,
     SchemaPseudonymizer,
     build_governance_policy,
@@ -42,6 +44,8 @@ from csv_to_pbip.ingest import (
     load_multi_table_directory,
     profile_dataframe,
 )
+from csv_to_pbip.ingestion import compute_file_sha256
+from csv_to_pbip.security import scan_output_payload
 from csv_to_pbip.specs.profile import ProfileSpec
 from csv_to_pbip.validators import ValidationReport, validate_pbip_project
 from csv_to_pbip.validators.dax_patterns_lint import lint_compiled_measures
@@ -502,7 +506,44 @@ def run_pipeline(
     if not validation.passed:
         raise ValueError(f"PBIP validation gate failed: {validation.errors}")
 
-    # 8. Write governance audit log (hashes, counts & policy flags only — zero client data)
+    # 8. Independent output security validation + tamper-evident audit chain
+    out_scan = scan_output_payload(
+        {"measures": real_measures.model_dump(), "report": real_report_spec.model_dump()},
+        forbidden_values=frozenset(forbidden_values),
+    )
+    audit_chain_logger = AccessLogger(out_dir / "audit_chain.jsonl")
+    source_hash = compute_file_sha256(input_path) if input_path.is_file() else ""
+    if not out_scan.passed:
+        log_security_violation(
+            audit_chain_logger,
+            violation_type="output_security_blocked",
+            dataset_id=dataset_name,
+            source_file_hash=source_hash,
+            policy_version=__version__,
+            output_validation_result="BLOCKED",
+        )
+        raise GovernanceViolationError(
+            out_scan.safe_message or "Output security validation blocked the generated report."
+        )
+    audit_chain_logger.log(
+        AuditEvent(
+            event_type="pipeline_generate",
+            user_id="local_cli",
+            tenant_id="default",
+            agent_id=mode,
+            dataset_id=dataset_name,
+            source_file_hash=source_hash,
+            approved_columns=[c.name for c in profile.columns if not c.is_pii],
+            blocked_columns=list(pii_detected.keys()),
+            policy_version=policy.mode,
+            authorization_decision="ALLOW",
+            processed_records=profile.row_count,
+            transmitted_to_model=not is_mock_client,
+            output_validation_result="PASSED",
+        )
+    )
+
+    # Write governance audit log (hashes, counts & policy flags only — zero client data)
     audit_path = out_dir / "governance_audit.json"
     audit_path.write_text(audit.model_dump_json(indent=2) + "\n", encoding="utf-8")
 
