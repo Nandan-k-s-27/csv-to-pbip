@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from csv_to_pbip.specs.model import TableSpec
 
 _TMDL_TO_M_TYPE: dict[str, str] = {
@@ -29,7 +31,7 @@ def build_source_path_expression(default_path: str) -> str:
 
 def build_table_m_partition(table: TableSpec, source_format: str = "parquet") -> str:
     """Generate a Power Query M partition expression for a TableSpec."""
-    if table.table_kind == "date":
+    if table.table_kind == "date" and not table.source_file:
         return (
             "let\n"
             '    StartDate = #date(2020, 1, 1),\n'
@@ -50,17 +52,32 @@ def build_table_m_partition(table: TableSpec, source_format: str = "parquet") ->
     if table.table_kind == "measures":
         return 'let\n    Source = #table({"_Placeholder"}, {})\nin\n    Source'
 
-    loader = (
-        "Parquet.Document(File.Contents(SourcePath))"
-        if source_format == "parquet"
-        else 'Csv.Document(File.Contents(SourcePath), [Delimiter=",", Encoding=65001, QuoteStyle=QuoteStyle.Csv])'
-    )
+    if table.source_file:
+        escaped_file = _escape_m_str(table.source_file)
+        file_expr = (
+            '(if Text.EndsWith(SourcePath, "\\") or Text.EndsWith(SourcePath, "/") '
+            f'then SourcePath else SourcePath & "\\") & "{escaped_file}"'
+        )
+        suffix = Path(table.source_file).suffix.lower()
+        effective_format = (
+            "parquet" if suffix == ".parquet" else ("tsv" if suffix == ".tsv" else "csv")
+        )
+    else:
+        file_expr = "SourcePath"
+        effective_format = source_format
+
+    if effective_format == "parquet":
+        loader = f"Parquet.Document(File.Contents({file_expr}))"
+    elif effective_format == "tsv":
+        loader = f'Csv.Document(File.Contents({file_expr}), [Delimiter="#(tab)", Encoding=65001, QuoteStyle=QuoteStyle.Csv])'
+    else:
+        loader = f'Csv.Document(File.Contents({file_expr}), [Delimiter=",", Encoding=65001, QuoteStyle=QuoteStyle.Csv])'
     cols_literal = ", ".join(f'"{_escape_m_str(c)}"' for c in table.source_columns)
     lines = [
         "let",
         f"    Source = {loader},",
     ]
-    if source_format != "parquet":
+    if effective_format != "parquet":
         lines.append("    PromotedHeaders = Table.PromoteHeaders(Source, [PromoteAllScalars=true]),")
         prev = "PromotedHeaders"
     else:
@@ -70,7 +87,7 @@ def build_table_m_partition(table: TableSpec, source_format: str = "parquet") ->
         lines.append(f"    SelectedColumns = Table.SelectColumns({prev}, {{{cols_literal}}}),")
         prev = "SelectedColumns"
 
-    if source_format != "parquet" and table.columns:
+    if effective_format != "parquet" and table.columns:
         seen_src: set[str] = set()
         type_pairs: list[str] = []
         allowed_src = set(table.source_columns) if table.source_columns else None

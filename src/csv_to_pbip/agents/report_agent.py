@@ -8,7 +8,8 @@ from typing import Any
 from pydantic import BaseModel
 
 from csv_to_pbip.agents.base import AgentRunResult, BaseAgent
-from csv_to_pbip.agents.llm_client import LLMClient, MockClient
+from csv_to_pbip.agents.llm_client import LLMClient, get_mock_client
+from csv_to_pbip.governance import redact_model_for_llm
 from csv_to_pbip.specs.analysis import AnalysisSpec
 from csv_to_pbip.specs.measures import MeasureSetSpec
 from csv_to_pbip.specs.model import ModelSpec
@@ -37,9 +38,17 @@ def build_deterministic_report_json(
     tertiary_m = m_names[2] if len(m_names) > 2 else primary_m
 
     dim1 = dim_tables[0] if dim_tables else fact_table
-    dim1_col = dim1.columns[0].name if dim1.columns else fact_table.columns[0].name
+    dim1_col_spec = next(
+        (c for c in dim1.columns if not c.is_key and not c.is_hidden),
+        dim1.columns[0] if dim1.columns else fact_table.columns[0],
+    )
+    dim1_col = dim1_col_spec.name
     dim2 = dim_tables[1] if len(dim_tables) > 1 else dim1
-    dim2_col = dim2.columns[0].name if dim2.columns else dim1_col
+    dim2_col_spec = next(
+        (c for c in dim2.columns if not c.is_key and not c.is_hidden),
+        dim2.columns[0] if dim2.columns else dim1_col_spec,
+    )
+    dim2_col = dim2_col_spec.name
 
     # Page 1: Overview (3 KPI cards + 1 trend/bar + 1 breakdown)
     overview_visuals: list[VisualSpec] = [
@@ -216,7 +225,8 @@ class ReportAgent(BaseAgent[ReportSpec]):
 
     def __init__(self, client: LLMClient, max_retries: int = 3) -> None:
         super().__init__(client=client, max_retries=max_retries)
-        if isinstance(client, MockClient) and self.agent_name not in client.handlers:
+        mock_client = get_mock_client(client)
+        if mock_client is not None and self.agent_name not in mock_client.handlers:
 
             def _mock_handler(_sys: str, user_prompt: str, _schema: type[BaseModel]) -> str:
                 a_part = user_prompt.split("ANALYSIS_JSON:\n", 1)[1].split("\n\nMODEL_JSON:\n", 1)[0]
@@ -227,7 +237,7 @@ class ReportAgent(BaseAgent[ReportSpec]):
                 measures = MeasureSetSpec.model_validate_json(ms_part.strip())
                 return build_deterministic_report_json(analysis, model, measures)
 
-            client.register_handler(self.agent_name, _mock_handler)
+            mock_client.register_handler(self.agent_name, _mock_handler)
 
     def run(
         self,
@@ -237,7 +247,7 @@ class ReportAgent(BaseAgent[ReportSpec]):
     ) -> AgentRunResult[ReportSpec]:
         """Generate a validated ReportSpec."""
         payload_a: dict[str, Any] = analysis.model_dump()
-        payload_m: dict[str, Any] = model.model_dump()
+        payload_m: dict[str, Any] = redact_model_for_llm(model).model_dump()
         payload_ms: dict[str, Any] = measures.model_dump()
         user_prompt = (
             f"Design a 4-page ReportSpec.\n\n"

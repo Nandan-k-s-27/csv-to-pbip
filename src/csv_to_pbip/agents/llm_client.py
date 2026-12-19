@@ -13,6 +13,8 @@ from typing import Any, Protocol
 import httpx
 from pydantic import BaseModel
 
+from csv_to_pbip.governance import enforce_outbound_dlp
+
 # Approximate pricing per 1M tokens (USD) for cost logging (paid tier; free tier is $0)
 DEFAULT_INPUT_COST_PER_M = 0.15
 DEFAULT_OUTPUT_COST_PER_M = 0.60
@@ -119,6 +121,12 @@ class GeminiClient:
         agent_name: str = "agent",
     ) -> LLMResponse:
         prompt_hash = compute_prompt_hash(system_prompt, user_prompt)
+        enforce_outbound_dlp(
+            system_prompt,
+            user_prompt,
+            agent_name=agent_name,
+            check_paths=True,
+        )
         url = f"{GEMINI_API_BASE}/{self.model}:generateContent"
         payload: dict[str, Any] = {
             "systemInstruction": {"parts": [{"text": system_prompt}]},
@@ -232,3 +240,13 @@ class MockClient:
         raise KeyError(
             f"No mock fixture for hash={prompt_hash} and no handler registered for '{agent_name}'."
         )
+
+
+def get_mock_client(client: Any) -> MockClient | None:
+    """Return the underlying MockClient directly or through a GovernedLLMClient wrapper."""
+    if isinstance(client, MockClient):
+        return client
+    inner = getattr(client, "inner", None)
+    if isinstance(inner, MockClient):
+        return inner
+    return None

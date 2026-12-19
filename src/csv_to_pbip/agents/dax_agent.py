@@ -8,7 +8,8 @@ from typing import Any
 from pydantic import BaseModel
 
 from csv_to_pbip.agents.base import AgentRunResult, BaseAgent
-from csv_to_pbip.agents.llm_client import LLMClient, MockClient
+from csv_to_pbip.agents.llm_client import LLMClient, get_mock_client
+from csv_to_pbip.governance import redact_model_for_llm
 from csv_to_pbip.specs.analysis import AnalysisSpec
 from csv_to_pbip.specs.measures import MeasureDefinitionSpec, MeasureSetSpec
 from csv_to_pbip.specs.model import ModelSpec
@@ -125,10 +126,10 @@ def build_deterministic_measures_json(analysis: AnalysisSpec, model: ModelSpec) 
             ]
         )
 
-    # % of Total & Rank for first dimension
+    # % of Total & Rank for first dimension (prefer descriptive non-key column)
     if dim_tables and dim_tables[0].columns:
         d_table = dim_tables[0]
-        d_col = d_table.columns[0]
+        d_col = next((c for c in d_table.columns if not c.is_key and not c.is_hidden), d_table.columns[0])
         measures.append(
             MeasureDefinitionSpec(
                 name=f"{primary_measure} % of Total",
@@ -275,7 +276,8 @@ class DaxAgent(BaseAgent[MeasureSetSpec]):
 
     def __init__(self, client: LLMClient, max_retries: int = 3) -> None:
         super().__init__(client=client, max_retries=max_retries)
-        if isinstance(client, MockClient) and self.agent_name not in client.handlers:
+        mock_client = get_mock_client(client)
+        if mock_client is not None and self.agent_name not in mock_client.handlers:
 
             def _mock_handler(_sys: str, user_prompt: str, _schema: type[BaseModel]) -> str:
                 a_part = user_prompt.split("ANALYSIS_JSON:\n", 1)[1].split("\n\nMODEL_JSON:\n", 1)[0]
@@ -284,12 +286,12 @@ class DaxAgent(BaseAgent[MeasureSetSpec]):
                 model = ModelSpec.model_validate_json(m_part.strip())
                 return build_deterministic_measures_json(analysis, model)
 
-            client.register_handler(self.agent_name, _mock_handler)
+            mock_client.register_handler(self.agent_name, _mock_handler)
 
     def run(self, analysis: AnalysisSpec, model: ModelSpec) -> AgentRunResult[MeasureSetSpec]:
         """Generate a validated MeasureSetSpec."""
         payload_a: dict[str, Any] = analysis.model_dump()
-        payload_m: dict[str, Any] = model.model_dump()
+        payload_m: dict[str, Any] = redact_model_for_llm(model).model_dump()
         user_prompt = (
             f"Select DAX patterns for this semantic model.\n\n"
             f"ANALYSIS_JSON:\n{json.dumps(payload_a, indent=2)}\n\n"

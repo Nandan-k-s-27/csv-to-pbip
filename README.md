@@ -8,31 +8,57 @@ LLMs should never write raw TMDL or PBIR JSON directly. `csv-to-pbip` enforces a
 
 ![csv-to-pbip Architecture](docs/images/architecture.jpg)
 
+## Folder Structure
+
+```text
+csv-to-pbip/
+├── input/
+│   ├── source/        # Drop ONE single CSV, TSV, or Parquet file here
+│   └── star_schema/   # Drop pre-modeled Fact + Dim CSV/TSV/Parquet files here (any count)
+└── output/            # Single active Power BI PBIP output (replaced on every run)
+```
+
+All dataset files placed in `input/source/`, `input/star_schema/`, and generated artifacts in `output/` are `.gitignore`d so client data is never committed.
+
 ## Quickstart
 
 ```bash
 uv sync
-uv run csv-to-pbip generate examples/sample.csv --out output/sample --mock
+# Auto-detects input/star_schema/ (if populated) or input/source/, replaces output/,
+# and enforces default strict data governance:
+uv run csv-to-pbip generate
+
+# Or pass an explicit file/folder offline with --mock:
+uv run csv-to-pbip generate examples/sample.csv --out output --mock
 ```
 
 To use the Gemini API (free tier available via Google AI Studio) instead of offline `--mock` mode:
 
 ```bash
 export GEMINI_API_KEY="AIza..."   # PowerShell: $env:GEMINI_API_KEY="AIza..."
-uv run csv-to-pbip generate examples/sample.csv --out output/sample
+uv run csv-to-pbip generate
 ```
 
 ## CLI Usage
 
 ```bash
-# Generate a PBIP project (offline mock mode, no sample rows sent)
-uv run csv-to-pbip generate data.csv --out output/my_project --mock --no-sample-rows
+# Default strict metadata-only mode (0 sample rows, 0 top_values, 0 value stats, paths redacted)
+uv run csv-to-pbip generate
+
+# Zero-knowledge mode (also pseudonymizes table/column names before AI calls)
+uv run csv-to-pbip generate --governance zero_knowledge
+
+# Air-gapped offline mode (hard-blocks network LLM calls)
+uv run csv-to-pbip generate --governance airgap
+
+# Explicit path & output (new output replaces previous contents unless --no-replace is passed)
+uv run csv-to-pbip generate data.csv --out output --mock
 
 # Validate an existing PBIP project against vendored Microsoft schemas & TMDL rules
 uv run csv-to-pbip validate examples/nyc-311
 
 # Deterministically profile a dataset without calling an LLM
-uv run csv-to-pbip profile examples/sample.csv --out output/profile.json --no-sample-rows
+uv run csv-to-pbip profile examples/sample.csv --out output/profile.json
 ```
 
 ## Evaluation Results (`--mock` Mode)
@@ -59,6 +85,7 @@ See [data/SOURCES.md](data/SOURCES.md) for full provenance, retrieval dates, and
 ## Documentation
 
 - [Architecture](docs/architecture.md)
+- [Data Governance & AI Breach Protection](docs/DATA_GOVERNANCE.md)
 - [Known Gaps & Limitations](docs/KNOWN_GAPS.md)
 - [Fabric Deployment Runbook](docs/runbook.md)
 - [Vendored Schema Versions](schemas/VERSIONS.md)
@@ -72,7 +99,7 @@ See [data/SOURCES.md](data/SOURCES.md) for full provenance, retrieval dates, and
 
 - Live Gemini eval comparison vs. `--mock` baseline.
 - Expanded Tabular Editor 2 BPA rule coverage in Windows CI.
-- Multi-table / multi-CSV join discovery.
+- Snowflake (`Dim -> Dim`) and composite-key relationship discovery.
 
 ---
 

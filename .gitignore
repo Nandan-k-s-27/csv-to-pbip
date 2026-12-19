@@ -24,6 +24,12 @@ data/raw/
 **/.pbi/cache.abf
 **/.pbi/localSettings.json
 
-# Generated outputs
+# Local client inputs (never commit client datasets)
+input/source/*
+!input/source/.gitkeep
+input/star_schema/*
+!input/star_schema/.gitkeep
+
+# Generated outputs (single active dashboard folder, replaced on each run)
 output/
 evals/results/*.tmp

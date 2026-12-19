@@ -11,6 +11,9 @@ import polars as pl
 
 from csv_to_pbip.specs.profile import ProfileSpec
 
+_TRUE_LITERALS = ("true", "yes", "y", "1")
+_FALSE_LITERALS = ("false", "no", "n", "0")
+
 
 def normalize_column_name(name: str) -> str:
     """Normalize column names to clean snake_case identifiers."""
@@ -78,6 +81,17 @@ def clean_dataframe(df: pl.DataFrame, profile: ProfileSpec) -> tuple[pl.DataFram
                         trimmed.str.to_datetime(polars_fmt, strict=False).alias(new_name)
                     )
                 log["parsed_date_columns"].append(new_name)
+            elif col_prof is not None and col_prof.inferred_type == "bool":
+                low = trimmed.str.to_lowercase()
+                exprs.append(
+                    pl.when(low.is_in(_TRUE_LITERALS))
+                    .then(pl.lit(True))
+                    .when(low.is_in(_FALSE_LITERALS))
+                    .then(pl.lit(False))
+                    .otherwise(pl.lit(None, dtype=pl.Boolean))
+                    .cast(pl.Boolean)
+                    .alias(new_name)
+                )
             else:
                 exprs.append(trimmed.alias(new_name))
         else:

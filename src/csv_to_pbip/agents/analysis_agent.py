@@ -8,7 +8,8 @@ from typing import Any
 from pydantic import BaseModel
 
 from csv_to_pbip.agents.base import AgentRunResult, BaseAgent
-from csv_to_pbip.agents.llm_client import LLMClient, MockClient
+from csv_to_pbip.agents.llm_client import LLMClient, get_mock_client
+from csv_to_pbip.governance import REDACTED_SOURCE
 from csv_to_pbip.specs.analysis import AnalysisSpec, CandidateKPI, ColumnAnalysis, ColumnRole
 from csv_to_pbip.specs.profile import ColumnProfile, ProfileSpec
 
@@ -145,7 +146,8 @@ class AnalysisAgent(BaseAgent[AnalysisSpec]):
 
     def __init__(self, client: LLMClient, max_retries: int = 3) -> None:
         super().__init__(client=client, max_retries=max_retries)
-        if isinstance(client, MockClient) and self.agent_name not in client.handlers:
+        mock_client = get_mock_client(client)
+        if mock_client is not None and self.agent_name not in mock_client.handlers:
 
             def _mock_handler(_sys: str, user_prompt: str, _schema: type[BaseModel]) -> str:
                 marker = "PROFILE_JSON:\n"
@@ -154,12 +156,13 @@ class AnalysisAgent(BaseAgent[AnalysisSpec]):
                 prof = ProfileSpec.model_validate_json(raw)
                 return build_deterministic_analysis_json(prof)
 
-            client.register_handler(self.agent_name, _mock_handler)
+            mock_client.register_handler(self.agent_name, _mock_handler)
 
     def run(self, profile: ProfileSpec) -> AgentRunResult[AnalysisSpec]:
         """Run analysis on ProfileSpec and apply deterministic sanity overrides."""
-        # Never send unmasked data; ProfileSpec already masks PII and respects --no-sample-rows
+        # Never send unmasked data or local paths; ProfileSpec already masks PII and respects policy
         payload: dict[str, Any] = profile.model_dump()
+        payload["source_path"] = REDACTED_SOURCE
         user_prompt = f"Analyze this dataset profile.\n\nPROFILE_JSON:\n{json.dumps(payload, indent=2)}"
         result = self.run_with_prompt(user_prompt)
         checked = apply_sanity_layer(result.spec, profile)

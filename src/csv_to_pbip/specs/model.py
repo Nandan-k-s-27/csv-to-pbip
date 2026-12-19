@@ -53,6 +53,10 @@ class TableSpec(BaseModel):
 
     name: str
     table_kind: TableKind
+    source_file: str | None = Field(
+        default=None,
+        description="Optional filename inside the SourcePath folder for multi-table models.",
+    )
     source_columns: list[str] = Field(default_factory=list)
     columns: list[ColumnSpec] = Field(default_factory=list)
     hierarchies: list[HierarchySpec] = Field(default_factory=list)

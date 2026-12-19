@@ -8,7 +8,8 @@ from typing import Any
 from pydantic import BaseModel
 
 from csv_to_pbip.agents.base import AgentRunResult, BaseAgent
-from csv_to_pbip.agents.llm_client import LLMClient, MockClient
+from csv_to_pbip.agents.llm_client import LLMClient, get_mock_client
+from csv_to_pbip.governance import REDACTED_SOURCE
 from csv_to_pbip.specs.analysis import AnalysisSpec, ColumnAnalysis
 from csv_to_pbip.specs.model import (
     ColumnSpec,
@@ -328,7 +329,10 @@ def normalize_model_spec(spec: ModelSpec) -> ModelSpec:
         if table.table_kind == "date":
             date_table_names.add(table.name)
             if not has_date_table:
-                new_tables.append(_build_dim_date_table())
+                if table.source_file:
+                    new_tables.append(table.model_copy(update={"name": "Dim Date", "is_date_table": True, "date_column": "Date"}))
+                else:
+                    new_tables.append(_build_dim_date_table())
                 has_date_table = True
             continue
         if table.table_kind == "measures":
@@ -454,7 +458,8 @@ class ModelAgent(BaseAgent[ModelSpec]):
 
     def __init__(self, client: LLMClient, max_retries: int = 3) -> None:
         super().__init__(client=client, max_retries=max_retries)
-        if isinstance(client, MockClient) and self.agent_name not in client.handlers:
+        mock_client = get_mock_client(client)
+        if mock_client is not None and self.agent_name not in mock_client.handlers:
 
             def _mock_handler(_sys: str, user_prompt: str, _schema: type[BaseModel]) -> str:
                 a_part = user_prompt.split("ANALYSIS_JSON:\n", 1)[1].split("\n\nPROFILE_JSON:\n", 1)[0]
@@ -463,12 +468,13 @@ class ModelAgent(BaseAgent[ModelSpec]):
                 profile = ProfileSpec.model_validate_json(p_part.strip())
                 return build_deterministic_model_json(analysis, profile)
 
-            client.register_handler(self.agent_name, _mock_handler)
+            mock_client.register_handler(self.agent_name, _mock_handler)
 
     def run(self, analysis: AnalysisSpec, profile: ProfileSpec) -> AgentRunResult[ModelSpec]:
         """Generate a validated star-schema ModelSpec."""
         payload_a: dict[str, Any] = analysis.model_dump()
         payload_p: dict[str, Any] = profile.model_dump(exclude={"sample_rows"})
+        payload_p["source_path"] = REDACTED_SOURCE
         user_prompt = (
             f"Design a star-schema ModelSpec.\n\n"
             f"ANALYSIS_JSON:\n{json.dumps(payload_a, indent=2)}\n\n"
